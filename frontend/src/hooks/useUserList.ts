@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { listUsers } from '../services/userService'
+import { listUsers, readUserApiError } from '../services/userService'
 import type { User, UserRole, UserStatus } from '../types/user'
 import type { SortDirection } from '../utils/projectDisplay'
 import { compareUsers, type UserSortKey } from '../utils/userDisplay'
@@ -22,8 +22,9 @@ export function useUserList() {
     setError(null)
     try {
       setUsers(await listUsers())
-    } catch {
-      setError('Unable to load users.')
+    } catch (error) {
+      setUsers([])
+      setError(readUserApiError(error))
     } finally {
       setIsLoading(false)
     }

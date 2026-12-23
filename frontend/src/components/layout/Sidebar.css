@@ -39,8 +39,23 @@
 .sidebar__nav {
   display: flex;
   flex-direction: column;
-  gap: 0.2rem;
+  gap: 0.75rem;
   padding: 0.9rem 0.7rem;
+}
+
+.sidebar__group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.sidebar__group-label {
+  margin: 0.15rem 0.75rem 0.2rem;
+  color: var(--color-sidebar-muted);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
 
 .sidebar__link {

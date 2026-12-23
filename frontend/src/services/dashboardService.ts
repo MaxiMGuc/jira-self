@@ -1,12 +1,30 @@
-import { TEMPORARY_DASHBOARD_STATS, type DashboardStats } from '../data/temporaryDashboardStats'
+import { apiClient } from './apiClient'
 
-/**
- * Dashboard statistics entry point.
- *
- * Currently returns temporary frontend-only sample data for layout and
- * visual design. Replace this with an `apiClient` request when the backend
- * dashboard endpoint exists.
- */
-export function getDashboardStats(): DashboardStats {
-  return TEMPORARY_DASHBOARD_STATS
+export type DashboardActivity = {
+  bugCode: string
+  eventType: string
+  fieldName: string | null
+  actorName: string
+  createdAt: string
+}
+
+export type DashboardTestRun = {
+  code: string
+  name: string
+  status: string
+  createdAt: string
+}
+
+export type DashboardData = {
+  role: string
+  stats: Record<string, number | null>
+  recentActivity: DashboardActivity[]
+  recentTestRuns?: DashboardTestRun[]
+}
+
+export async function getDashboard(projectCode?: string): Promise<DashboardData> {
+  const response = await apiClient.get<DashboardData>('/dashboard', {
+    params: projectCode ? { projectCode } : undefined,
+  })
+  return response.data
 }

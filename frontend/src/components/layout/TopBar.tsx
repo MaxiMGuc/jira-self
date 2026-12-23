@@ -13,8 +13,8 @@ export function TopBar({ title, isSidebarOpen, onToggleSidebar }: TopBarProps) {
   const { user, logout } = useAuth()
   const navigate = useNavigate()
 
-  function handleLogout() {
-    logout()
+  async function handleLogout() {
+    await logout()
     navigate(ROUTE_PATHS.login, { replace: true })
   }
 

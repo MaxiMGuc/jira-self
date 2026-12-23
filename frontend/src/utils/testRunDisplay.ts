@@ -1,4 +1,10 @@
-import type { TestResultStatus, TestRun, TestRunStatus } from '../types/testRun'
+import {
+  TEST_RESULT_STATUSES,
+  TEST_RUN_STATUSES,
+  type TestResultStatus,
+  type TestRun,
+  type TestRunStatus,
+} from '../types/testRun'
 import type { SortDirection } from './projectDisplay'
 import type { TestRunCounts } from './testRunCounts'
 
@@ -11,33 +17,45 @@ export type NamedTestRun = TestRun & {
 }
 
 const STATUS_ORDER: Record<TestRunStatus, number> = {
-  NOT_STARTED: 0,
-  IN_PROGRESS: 1,
-  COMPLETED: 2,
+  IN_PROGRESS: 0,
+  COMPLETED: 1,
+  CANCELLED: 2,
 }
 
 export function formatTestRunStatus(status: TestRunStatus): string {
   switch (status) {
-    case 'NOT_STARTED':
-      return 'Not started'
     case 'IN_PROGRESS':
       return 'In progress'
     case 'COMPLETED':
       return 'Completed'
+    case 'CANCELLED':
+      return 'Cancelled'
   }
 }
 
 export function formatTestResultStatus(status: TestResultStatus): string {
   switch (status) {
-    case 'PASSED':
-      return 'Passed'
-    case 'FAILED':
-      return 'Failed'
+    case 'PASS':
+      return 'Pass'
+    case 'FAIL':
+      return 'Fail'
     case 'BLOCKED':
       return 'Blocked'
+    case 'SKIPPED':
+      return 'Skipped'
+    case 'IN_PROGRESS':
+      return 'In progress'
     case 'NOT_RUN':
       return 'Not run'
   }
+}
+
+export function isTestRunStatus(value: string): value is TestRunStatus {
+  return (TEST_RUN_STATUSES as readonly string[]).includes(value)
+}
+
+export function isTestResultStatus(value: string): value is TestResultStatus {
+  return (TEST_RESULT_STATUSES as readonly string[]).includes(value)
 }
 
 export function compareTestRuns(

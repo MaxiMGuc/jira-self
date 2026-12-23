@@ -3,18 +3,25 @@ import { Link, useParams } from 'react-router-dom'
 import { TestCasePriorityBadge, TestCaseStatusBadge } from '../components/testCases/TestCaseBadges'
 import { TestCaseFormModal } from '../components/testCases/TestCaseFormModal'
 import { TestCaseStatusActions } from '../components/testCases/TestCaseStatusActions'
+import { Alert } from '../components/ui/Alert'
 import { Button } from '../components/ui/Button'
 import { usePageTitle } from '../hooks/usePageTitle'
-import { getBugById, listBugs, listPeople } from '../services/bugService'
+import { listBackendBugs } from '../services/backendBugService'
+import {
+  getBackendTestCaseByCode,
+  readTestCaseApiError,
+  transitionBackendTestCaseStatus,
+  updateBackendTestCase,
+} from '../services/backendTestCaseService'
 import { listProjects } from '../services/projectService'
-import { getTestCaseById, transitionTestCaseStatus, updateTestCase } from '../services/testCaseService'
 import { listTestSuitesForTestCase } from '../services/testSuiteService'
-import type { Bug, Person } from '../types/bug'
+import type { Bug } from '../types/bug'
 import type { Project } from '../types/project'
 import type { TestCase, TestCaseDraft, TestCaseTransitionAction } from '../types/testCase'
 import type { TestSuite } from '../types/testSuite'
 import { formatIsoDateTime } from '../utils/bugDisplay'
 import { bugDetailsPath, projectDetailsPath, ROUTE_PATHS, testSuiteDetailsPath } from '../utils/routes'
+import { resolveTestCaseTransition } from '../utils/testCaseLifecycle'
 import './TestCaseDetailsPage.css'
 
 export function TestCaseDetailsPage() {
@@ -23,57 +30,62 @@ export function TestCaseDetailsPage() {
   const [project, setProject] = useState<Project | null>(null)
   const [relatedBug, setRelatedBug] = useState<Bug | null>(null)
   const [missingRelatedBug, setMissingRelatedBug] = useState(false)
-  const [people, setPeople] = useState<Person[]>([])
   const [projects, setProjects] = useState<Project[]>([])
   const [bugs, setBugs] = useState<Bug[]>([])
   const [suites, setSuites] = useState<TestSuite[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [notFound, setNotFound] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [isTransitioning, setIsTransitioning] = useState(false)
   const [isEditing, setIsEditing] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
-  const [saveError, setSaveError] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
 
   usePageTitle(testCase?.id ?? 'Test Case')
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (options?: { silent?: boolean }) => {
     if (!id) {
       setNotFound(true)
       setIsLoading(false)
       return
     }
-    setIsLoading(true)
-    const [nextCase, nextPeople, nextProjects, nextBugs, nextSuites] = await Promise.all([
-      getTestCaseById(id),
-      listPeople(),
-      listProjects(),
-      listBugs(),
-      listTestSuitesForTestCase(id),
-    ])
-    if (!nextCase) {
-      setTestCase(null)
-      setNotFound(true)
-      setIsLoading(false)
-      return
+    if (!options?.silent) {
+      setIsLoading(true)
     }
-
-    let nextRelated: Bug | null = null
-    let relatedMissing = false
-    if (nextCase.relatedBugId) {
-      nextRelated = await getBugById(nextCase.relatedBugId)
-      relatedMissing = nextRelated === null
-    }
-
-    setTestCase(nextCase)
-    setPeople(nextPeople)
-    setProjects(nextProjects)
-    setBugs(nextBugs)
-    setSuites(nextSuites)
-    setProject(nextProjects.find((item) => item.id === nextCase.projectId) ?? null)
-    setRelatedBug(nextRelated)
-    setMissingRelatedBug(relatedMissing)
+    setLoadError(null)
     setNotFound(false)
-    setIsLoading(false)
+    try {
+      const nextProjects = await listProjects()
+      const nextBugs = await listBackendBugs(nextProjects)
+      const nextCase = await getBackendTestCaseByCode(id, nextProjects, nextBugs)
+      if (!nextCase) {
+        setTestCase(null)
+        setProject(null)
+        setProjects([])
+        setBugs([])
+        setSuites([])
+        setRelatedBug(null)
+        setNotFound(true)
+        return
+      }
+
+      const nextRelated = nextCase.relatedBugId
+        ? nextBugs.find((item) => item.id === nextCase.relatedBugId) ?? null
+        : null
+
+      setTestCase(nextCase)
+      setProjects(nextProjects)
+      setBugs(nextBugs)
+      setSuites(await listTestSuitesForTestCase(id))
+      setProject(nextProjects.find((item) => item.id === nextCase.projectId) ?? null)
+      setRelatedBug(nextRelated)
+      setMissingRelatedBug(Boolean(nextCase.relatedBugId) && nextRelated === null)
+    } catch (error) {
+      setTestCase(null)
+      setLoadError(readTestCaseApiError(error))
+    } finally {
+      setIsLoading(false)
+    }
   }, [id])
 
   useEffect(() => {
@@ -84,10 +96,25 @@ export function TestCaseDetailsPage() {
     if (!testCase) {
       return
     }
+    const transition = resolveTestCaseTransition(testCase.status, action)
+    if (!transition) {
+      setActionError('This status change is not allowed for the current test case state.')
+      return
+    }
     setIsTransitioning(true)
+    setActionError(null)
     try {
-      await transitionTestCaseStatus(testCase.id, action)
-      await load()
+      const updated = await transitionBackendTestCaseStatus(
+        testCase.id,
+        transition.nextStatus,
+        projects,
+        bugs,
+      )
+      setTestCase(updated)
+      await load({ silent: true })
+    } catch (error) {
+      setActionError(readTestCaseApiError(error))
+      await load({ silent: true })
     } finally {
       setIsTransitioning(false)
     }
@@ -98,13 +125,14 @@ export function TestCaseDetailsPage() {
       return
     }
     setIsSaving(true)
-    setSaveError(null)
+    setActionError(null)
     try {
-      await updateTestCase(testCase.id, draft)
+      const updated = await updateBackendTestCase(testCase.id, draft, projects, bugs)
+      setTestCase(updated)
       setIsEditing(false)
-      await load()
-    } catch {
-      setSaveError('Unable to save the test case.')
+      await load({ silent: true })
+    } catch (error) {
+      setActionError(readTestCaseApiError(error))
     } finally {
       setIsSaving(false)
     }
@@ -114,11 +142,11 @@ export function TestCaseDetailsPage() {
     return <p className="tc-details__state">Loading test case…</p>
   }
 
-  if (notFound || !testCase) {
+  if (loadError) {
     return (
-      <section data-testid="test-case-not-found">
-        <h1 className="tc-details__title">Test case not found</h1>
-        <p className="tc-details__state">This test case does not exist in the temporary store.</p>
+      <section data-testid="test-case-load-error">
+        <h1 className="tc-details__title">Unable to load test case</h1>
+        <Alert>{loadError}</Alert>
         <p>
           <Link to={ROUTE_PATHS.testCases}>Back to test cases</Link>
         </p>
@@ -126,7 +154,19 @@ export function TestCaseDetailsPage() {
     )
   }
 
-  const authorName = people.find((person) => person.id === testCase.authorId)?.displayName ?? 'Unknown'
+  if (notFound || !testCase) {
+    return (
+      <section data-testid="test-case-not-found">
+        <h1 className="tc-details__title">Test case not found</h1>
+        <p className="tc-details__state">This test case does not exist in the database.</p>
+        <p>
+          <Link to={ROUTE_PATHS.testCases}>Back to test cases</Link>
+        </p>
+      </section>
+    )
+  }
+
+  const authorName = testCase.authorName?.trim() || 'Unknown'
 
   return (
     <section className="tc-details" data-testid="test-case-details">
@@ -144,14 +184,16 @@ export function TestCaseDetailsPage() {
         <Button
           variant="ghost"
           data-testid="edit-test-case-details"
+          disabled={isSaving || isTransitioning}
           onClick={() => {
-            setSaveError(null)
+            setActionError(null)
             setIsEditing(true)
           }}
         >
           Edit
         </Button>
       </header>
+      {actionError && !isEditing ? <Alert testId="test-case-details-error">{actionError}</Alert> : null}
 
       <dl className="tc-details__meta">
         <div>
@@ -198,7 +240,7 @@ export function TestCaseDetailsPage() {
                 {relatedBug.id}
               </Link>
             ) : missingRelatedBug ? (
-              <span data-testid="test-case-missing-bug">Related bug is no longer in the temporary store.</span>
+              <span data-testid="test-case-missing-bug">Related bug was not found.</span>
             ) : (
               'None'
             )}
@@ -233,11 +275,11 @@ export function TestCaseDetailsPage() {
       <section className="tc-details__section">
         <h2>Change status</h2>
         <p className="tc-details__hint">
-          Only the next valid status is offered. The Java Core backend will later enforce this workflow.
+          Only the next valid status is offered. The backend rejects any other transition.
         </p>
         <TestCaseStatusActions
           testCase={testCase}
-          isBusy={isTransitioning}
+          isBusy={isTransitioning || isSaving}
           onTransition={handleTransition}
         />
       </section>
@@ -275,7 +317,7 @@ export function TestCaseDetailsPage() {
         projects={projects}
         bugs={bugs}
         isSubmitting={isSaving}
-        submitError={saveError}
+        submitError={actionError}
         onClose={() => setIsEditing(false)}
         onSubmit={handleSave}
       />

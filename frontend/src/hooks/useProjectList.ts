@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { listProjects } from '../services/projectService'
+import { listProjects, readProjectApiError } from '../services/projectService'
 import type { Project, ProjectStatus } from '../types/project'
 import {
   compareProjects,
@@ -7,7 +7,7 @@ import {
   type SortDirection,
 } from '../utils/projectDisplay'
 
-export const PROJECTS_PAGE_SIZE = 5
+export const PROJECTS_PAGE_SIZE = 9
 
 export type StatusFilter = 'ALL' | ProjectStatus
 
@@ -17,7 +17,7 @@ export function useProjectList() {
   const [error, setError] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL')
-  const [sortKey, setSortKey] = useState<ProjectSortKey>('updatedAt')
+  const [sortKey, setSortKey] = useState<ProjectSortKey>('createdAt')
   const [sortDirection, setSortDirection] = useState<SortDirection>('desc')
   const [page, setPage] = useState(1)
 
@@ -27,8 +27,9 @@ export function useProjectList() {
     try {
       const next = await listProjects()
       setProjects(next)
-    } catch {
-      setError('Unable to load projects.')
+    } catch (error) {
+      setProjects([])
+      setError(readProjectApiError(error))
     } finally {
       setIsLoading(false)
     }
@@ -51,12 +52,20 @@ export function useProjectList() {
     setSortDirection(nextKey === 'name' || nextKey === 'status' ? 'asc' : 'desc')
   }
 
+  function setSort(nextKey: ProjectSortKey, nextDirection: SortDirection) {
+    setSortKey(nextKey)
+    setSortDirection(nextDirection)
+  }
+
   const filteredProjects = useMemo(() => {
     const query = search.trim().toLowerCase()
     return projects.filter((project) => {
-      const matchesName = project.name.toLowerCase().includes(query)
+      const matchesQuery =
+        query.length === 0 ||
+        project.name.toLowerCase().includes(query) ||
+        project.id.toLowerCase().includes(query)
       const matchesStatus = statusFilter === 'ALL' || project.status === statusFilter
-      return matchesName && matchesStatus
+      return matchesQuery && matchesStatus
     })
   }, [projects, search, statusFilter])
 
@@ -84,6 +93,7 @@ export function useProjectList() {
     sortKey,
     sortDirection,
     changeSort,
+    setSort,
     page: currentPage,
     totalPages,
     setPage,

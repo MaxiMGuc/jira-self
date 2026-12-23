@@ -1,4 +1,4 @@
-export type { SessionUser, User, UserFormData, UserRole, UserStatus } from './user'
+export type { SessionUser, User, UserRole, UserStatus } from './user'
 export { USER_ROLES, USER_STATUSES } from './user'
 export type { Project, ProjectDraft, ProjectStatus } from './project'
 export { PROJECT_STATUSES } from './project'

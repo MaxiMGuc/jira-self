@@ -1,0 +1,99 @@
+.report-chart {
+  padding: 1rem 1.05rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.report-chart h3 {
+  margin: 0 0 0.7rem;
+  font-size: 0.95rem;
+}
+
+.report-chart__hint,
+.report-chart__empty {
+  margin: 0 0 0.65rem;
+  color: var(--color-text-muted);
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+
+.report-chart__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.report-chart__list li {
+  display: grid;
+  grid-template-columns: 8.5rem minmax(0, 1fr) 2.4rem;
+  gap: 0.55rem;
+  align-items: center;
+  margin-bottom: 0.4rem;
+}
+
+.report-chart__label {
+  color: var(--color-text-muted);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.report-chart__track {
+  display: block;
+  height: 0.55rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #e5e7eb;
+}
+
+.report-chart__fill {
+  display: block;
+  height: 100%;
+  min-width: 0.2rem;
+  border-radius: 999px;
+  background: #1570ef;
+}
+
+.report-chart__value {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.report-trend {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.12rem;
+  height: 7.5rem;
+  padding: 0.2rem 0;
+}
+
+.report-trend__col {
+  display: flex;
+  flex: 1;
+  align-items: flex-end;
+  min-width: 0;
+  height: 100%;
+}
+
+.report-trend__bar {
+  display: block;
+  width: 100%;
+  min-height: 0.15rem;
+  border-radius: 0.2rem 0.2rem 0 0;
+  background: #12b76a;
+}
+
+.report-trend__axis {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 0.35rem;
+  color: var(--color-text-muted);
+  font-size: 0.72rem;
+}
+
+@media (max-width: 768px) {
+  .report-chart__list li {
+    grid-template-columns: 6.2rem minmax(0, 1fr) 2rem;
+  }
+}

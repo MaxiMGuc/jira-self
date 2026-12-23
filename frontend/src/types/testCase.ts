@@ -14,7 +14,10 @@ export type TestStep = {
 }
 
 export type TestCase = {
+  /** Public code, for example `TC-1001`. */
   id: string
+  /** PostgreSQL identity. Present for API-backed test cases. */
+  databaseId?: number
   title: string
   description: string
   preconditions: string
@@ -24,6 +27,7 @@ export type TestCase = {
   status: TestCaseStatus
   projectId: string
   authorId: string
+  authorName?: string
   relatedBugId: string | null
   createdAt: string
   updatedAt: string

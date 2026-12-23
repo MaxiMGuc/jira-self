@@ -38,7 +38,7 @@ software product rather than a simple CRUD demonstration.
 
 Develop a complete Bug Tracking and Test Management System with:
 
-- a small Java Core backend (HTTP/REST, JDBC, PostgreSQL);
+- a small Spring Boot backend (REST, Spring Data JPA, PostgreSQL);
 - React/TypeScript frontend;
 - PostgreSQL database;
 - basic authentication and authorization;
@@ -53,21 +53,55 @@ The backend does not need every feature of a production bug tracker.
 Keep it small enough that a junior Java developer can implement and
 explain it.
 
+## Current implementation status
+
+This section describes the running application. Later sections still
+describe the target product.
+
+**Stack:** React, TypeScript, Vite, Axios; Java 25; Spring Boot; Maven
+Wrapper; Spring Data JPA / Hibernate; PostgreSQL.
+
+**Local run:** set `DB_URL`, `DB_USERNAME`, and `DB_PASSWORD` (password
+has no default). Start the API with `backend/mvnw.cmd spring-boot:run`
+(port 8080). Start the UI with `frontend` `npm run dev` (port 5173,
+proxy `/api` → 8080). See the repository `README.md`.
+
+**API-backed UI:** Dashboard project workspace (cards + project pipeline),
+Projects CRUD (no Sidebar tab; `/projects` redirects to `/dashboard`),
+Bugs (comments and history), Test Cases and Test Steps, Test Suites,
+Test Runs and execution results, Releases (quality overview and quality
+gates), Reports, Users (ADMIN), Invitations.
+
+**Authentication:** session cookies, CSRF, `/api/auth/register|login|logout|me`.
+Users, project membership, bug history, and dashboards are API-backed.
+
+**Temporary frontend data:** none for the current MVP screens.
+
+**API-backed test execution:** Test Suites, Test Runs, Test Results, and Test
+Step Results are stored in PostgreSQL. A run snapshots case/step text so later
+catalog edits do not rewrite history.
+
+**Not implemented yet:** report export, Docker.
+
+REST paths are listed in `docs/API.md`. Architecture, tables, and a
+defense checklist: `docs/FINAL_PROJECT_REVIEW.md`. Do not document
+endpoints that are not in the controllers.
+
 ---
 
 # 3. Development Ownership
 
 ## Backend
 
-The project owner personally implements and understands the Java Core
-backend.
+The project owner personally implements and understands the Java /
+Spring Boot backend.
 
 This includes:
 
 - Java code;
 - HTTP/REST handlers;
 - services;
-- JDBC repositories;
+- JPA repositories;
 - domain models;
 - DTOs;
 - validation;
@@ -99,18 +133,15 @@ asked to generate a specific implementation.
 DefectFlow is an educational university/pet project, not a production
 enterprise system.
 
-The Java Core backend should remain intentionally small and
+The backend should remain intentionally small and
 understandable.
 
 The goal is to demonstrate practical understanding of:
 
-- Java Core;
+- Java;
 - OOP;
-- collections;
-- exceptions;
-- HTTP;
-- REST API concepts;
-- JDBC;
+- Spring Boot REST;
+- Spring Data JPA;
 - PostgreSQL;
 - layered architecture;
 - basic authentication/authorization concepts;
@@ -125,14 +156,16 @@ Prefer a simple working implementation over a highly sophisticated
 architecture.
 
 Some frontend functionality may remain simplified or be supported by
-a smaller backend implementation.
+a smaller backend implementation. Test suites, test runs, releases and
+bug history are persisted in PostgreSQL in the current MVP.
 
 The AI agent must help the project owner learn and implement the
 backend rather than turning it into a large generated system.
 
-Do not introduce Spring Boot, Spring Data JPA, Hibernate, Spring
-Security, or similar frameworks unless the project owner explicitly
-asks for them.
+The owner selected Spring Boot, Spring Data JPA and Hibernate.
+Spring Security is already used for sessions and CSRF. Do not add
+Spring Cloud, Flyway or similar extra modules unless the project
+owner explicitly asks for them.
 
 ## Frontend
 
@@ -163,17 +196,18 @@ The AI may help with:
 ## Backend
 
 - Java 25
-- Maven
-- Java HTTP / REST (keep the server small)
-- JDBC
+- Maven Wrapper
+- Spring Boot (keep the application small)
+- Spring Data JPA / Hibernate
 - PostgreSQL
-- SQL schema (simple scripts if needed)
+- SQL schema (`backend/src/main/resources/schema.sql`)
 - JUnit 5
 
 ## Frontend
 
 - React
 - TypeScript
+- Vite
 - Axios
 - HTML
 - CSS
@@ -208,7 +242,7 @@ The frontend communicates with the backend using HTTP/REST.
 
 PostgreSQL provides persistent storage.
 
-Data access uses JDBC. Keep SQL schema simple.
+Data access uses Spring Data JPA against a small PostgreSQL schema.
 
 The system should maintain clear separation between:
 
@@ -252,8 +286,9 @@ Requirements:
 
 Passwords must never be stored in plaintext.
 
-Keep authentication explainable (for example session or token checks
-in the HTTP layer). Do not add Spring Security unless explicitly
+Keep authentication explainable. The current implementation uses
+Spring Security session cookies and CSRF. Do not add extra security
+modules (OAuth, JWT resource servers, and similar) unless explicitly
 requested.
 
 ---
@@ -555,9 +590,9 @@ The backend should use a clean, small, maintainable architecture.
 
 Appropriate layers may include:
 
-- HTTP/REST handlers;
+- HTTP/REST controllers;
 - services;
-- JDBC repositories;
+- JPA repositories;
 - domain models;
 - DTOs;
 - validation;
@@ -595,11 +630,16 @@ error responses.
 
 # 23. Database
 
-Use PostgreSQL and JDBC.
+Use PostgreSQL.
 
-Keep the schema in versioned SQL files or a few simple scripts.
+Keep the schema in `backend/src/main/resources/schema.sql`.
 
 Do not rely on undocumented manual tables for the demo.
+
+The current schema in `schema.sql` includes users, projects,
+memberships, bugs, comments, bug history, test cases, test steps,
+suites, runs, results, releases, and quality gates. Do not add more
+tables unless explicitly requested.
 
 The schema should maintain:
 
@@ -609,22 +649,6 @@ The schema should maintain:
 - indexes where appropriate;
 - relationships;
 - uniqueness rules.
-
-Main entities are expected to include concepts such as:
-
-- users;
-- roles;
-- projects;
-- bugs;
-- comments;
-- history;
-- test cases;
-- test suites;
-- test runs;
-- test results;
-- releases.
-
-The final schema may be refined during implementation when justified.
 
 ---
 
@@ -904,10 +928,10 @@ It should be suitable for:
 
 The project should demonstrate practical understanding of:
 
-- Java Core;
+- Java / Spring Boot;
 - OOP;
 - REST APIs;
-- JDBC;
+- Spring Data JPA;
 - PostgreSQL;
 - basic authentication and authorization;
 - React;

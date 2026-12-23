@@ -1,5 +1,6 @@
 import { NavLink } from 'react-router-dom'
-import { APP_NAME, APP_NAV_ITEMS } from '../../utils/routes'
+import { useAuth } from '../../auth/AuthContext'
+import { APP_NAME, navGroupsForRole } from '../../utils/routes'
 import './Sidebar.css'
 
 type SidebarProps = {
@@ -8,6 +9,8 @@ type SidebarProps = {
 }
 
 export function Sidebar({ isOpen, onNavigate }: SidebarProps) {
+  const { user } = useAuth()
+  const groups = navGroupsForRole(user?.role ?? 'QA')
   return (
     <aside
       id="app-sidebar"
@@ -22,18 +25,23 @@ export function Sidebar({ isOpen, onNavigate }: SidebarProps) {
         <span className="sidebar__title">{APP_NAME}</span>
       </div>
       <nav className="sidebar__nav">
-        {APP_NAV_ITEMS.map((item) => (
-          <NavLink
-            key={item.path}
-            to={item.path}
-            data-testid={item.testId}
-            className={({ isActive }) =>
-              `sidebar__link${isActive ? ' sidebar__link--active' : ''}`
-            }
-            onClick={onNavigate}
-          >
-            {item.label}
-          </NavLink>
+        {groups.map((group) => (
+          <div key={group.id} className="sidebar__group" data-testid={`nav-group-${group.id}`}>
+            {group.label ? <p className="sidebar__group-label">{group.label}</p> : null}
+            {group.items.map((item) => (
+              <NavLink
+                key={item.path}
+                to={item.path}
+                data-testid={item.testId}
+                className={({ isActive }) =>
+                  `sidebar__link${isActive ? ' sidebar__link--active' : ''}`
+                }
+                onClick={onNavigate}
+              >
+                {item.label}
+              </NavLink>
+            ))}
+          </div>
         ))}
       </nav>
     </aside>

@@ -1,0 +1,115 @@
+.rel-quality {
+  margin-bottom: 1.4rem;
+  padding: 1rem 1.05rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.rel-quality h2 {
+  margin: 0 0 0.45rem;
+  font-size: 1.1rem;
+}
+
+.rel-quality__subtitle {
+  margin: 0.9rem 0 0.5rem;
+  font-size: 0.92rem;
+}
+
+.rel-quality__hint,
+.rel-quality__state {
+  margin: 0 0 0.75rem;
+  color: var(--color-text-muted);
+  line-height: 1.55;
+}
+
+.rel-quality__grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+
+.rel-quality__grid--results {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+.rel-quality-stat {
+  padding: 0.65rem 0.7rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.5rem;
+  background: var(--color-surface-muted);
+}
+
+.rel-quality-stat--passed {
+  background: #ecfdf3;
+}
+
+.rel-quality-stat--failed {
+  background: #fef3f2;
+}
+
+.rel-quality-stat--blocked {
+  background: #fffaeb;
+}
+
+.rel-quality-stat__label {
+  margin: 0 0 0.2rem;
+  color: var(--color-text-muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.rel-quality-stat__value {
+  margin: 0;
+  font-size: 1.2rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.rel-quality__bar {
+  display: flex;
+  overflow: hidden;
+  height: 0.65rem;
+  margin: 0.75rem 0 0.2rem;
+  border-radius: 999px;
+  background: #e5e7eb;
+}
+
+.rel-quality-bar__seg {
+  min-width: 0.35rem;
+}
+
+.rel-quality-bar__seg--passed {
+  background: #12b76a;
+}
+
+.rel-quality-bar__seg--failed {
+  background: #f04438;
+}
+
+.rel-quality-bar__seg--blocked {
+  background: #f79009;
+}
+
+.rel-quality-bar__seg--skipped {
+  background: #6172f3;
+}
+
+.rel-quality-bar__seg--not-run {
+  background: #98a2b3;
+}
+
+@media (max-width: 1100px) {
+  .rel-quality__grid,
+  .rel-quality__grid--results {
+    grid-template-columns: 1fr 1fr 1fr;
+  }
+}
+
+@media (max-width: 768px) {
+  .rel-quality__grid,
+  .rel-quality__grid--results {
+    grid-template-columns: 1fr 1fr;
+  }
+}

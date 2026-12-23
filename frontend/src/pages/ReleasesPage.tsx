@@ -1,16 +1,17 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { useAuth } from '../auth/AuthContext'
 import { ReleaseFormModal } from '../components/releases/ReleaseFormModal'
 import { ReleaseStatusBadge } from '../components/releases/ReleaseBadges'
 import { Alert } from '../components/ui/Alert'
 import { Button } from '../components/ui/Button'
-import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 import { SelectField } from '../components/ui/SelectField'
 import { TextField } from '../components/ui/TextField'
 import { usePageTitle } from '../hooks/usePageTitle'
 import { RELEASES_PAGE_SIZE, useReleaseList } from '../hooks/useReleaseList'
-import { createRelease, deleteRelease, updateRelease } from '../services/releaseService'
+import { createRelease, readReleaseApiError, updateRelease } from '../services/releaseService'
 import { RELEASE_STATUSES, type Release, type ReleaseFormData, type ReleaseStatus } from '../types/release'
+import { canManageReleases } from '../utils/projectAccess'
 import { formatIsoDate } from '../utils/projectDisplay'
 import { formatReleaseDate, formatReleaseStatus, type ReleaseSortKey } from '../utils/releaseDisplay'
 import { releaseDetailsPath } from '../utils/routes'
@@ -18,13 +19,18 @@ import './ReleasesPage.css'
 
 export function ReleasesPage() {
   usePageTitle('Releases')
+  const { user } = useAuth()
   const list = useReleaseList()
   const [formMode, setFormMode] = useState<'closed' | 'create' | 'edit'>('closed')
   const [selected, setSelected] = useState<Release | null>(null)
   const [isSaving, setIsSaving] = useState(false)
-  const [toDelete, setToDelete] = useState<Release | null>(null)
-  const [isDeleting, setIsDeleting] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
+
+  const manageableProjects = useMemo(
+    () => list.projects.filter((project) => canManageReleases(user?.role, project.ownerId, user?.id)),
+    [list.projects, user],
+  )
+  const canCreate = manageableProjects.length > 0
 
   async function handleSave(form: ReleaseFormData) {
     setIsSaving(true)
@@ -33,37 +39,25 @@ export function ReleasesPage() {
       if (formMode === 'edit' && selected) {
         await updateRelease(selected.id, form)
       } else {
-        await createRelease(form)
+        const project = list.projects.find((item) => item.id === form.projectId)
+        if (!project?.databaseId) {
+          setActionError('Select a project that exists in the database.')
+          return
+        }
+        await createRelease(form, project.databaseId)
         list.setPage(1)
       }
       setFormMode('closed')
       setSelected(null)
       await list.reload()
-    } catch {
-      setActionError('Unable to save the release.')
+    } catch (error) {
+      setActionError(readReleaseApiError(error))
     } finally {
       setIsSaving(false)
     }
   }
 
-  async function handleDelete() {
-    if (!toDelete) {
-      return
-    }
-    setIsDeleting(true)
-    setActionError(null)
-    try {
-      await deleteRelease(toDelete.id)
-      setToDelete(null)
-      await list.reload()
-    } catch {
-      setActionError('Unable to delete the release.')
-    } finally {
-      setIsDeleting(false)
-    }
-  }
-
-  const showEmptyCatalog = !list.isLoading && list.releases.length === 0
+  const showEmptyCatalog = !list.isLoading && !list.error && list.releases.length === 0
   const showNoResults = !list.isLoading && list.releases.length > 0 && list.filteredCount === 0
   const statusOptions = useMemo(
     () => [
@@ -78,29 +72,27 @@ export function ReleasesPage() {
       <header className="rel-page__header">
         <div>
           <h1 className="rel-page__title">Releases</h1>
-          <p className="rel-page__subtitle">Plan and track simple project versions.</p>
+          <p className="rel-page__subtitle">Plan and track project versions.</p>
         </div>
-        <Button
-          data-testid="create-release"
-          onClick={() => {
-            setSelected(null)
-            setActionError(null)
-            setFormMode('create')
-          }}
-        >
-          Create Release
-        </Button>
+        {canCreate ? (
+          <Button
+            data-testid="create-release"
+            onClick={() => {
+              setSelected(null)
+              setActionError(null)
+              setFormMode('create')
+            }}
+          >
+            Create Release
+          </Button>
+        ) : null}
       </header>
-      <p className="rel-page__notice">
-        Release records are temporary frontend data. Replace <code>releaseService</code> with the Java Core REST
-        API when it is available. Deleting a release does not delete projects, bugs, or test work.
-      </p>
 
       <div className="rel-page__filters">
         <TextField
           id="release-search"
           label="Search"
-          placeholder="Search by name or ID"
+          placeholder="Search by name, version, or ID"
           value={list.search}
           data-testid="release-search"
           onChange={(event) => list.setSearch(event.target.value)}
@@ -141,7 +133,8 @@ export function ReleasesPage() {
       {list.isLoading ? <p className="rel-page__state">Loading releases…</p> : null}
       {showEmptyCatalog ? (
         <p className="rel-page__state" data-testid="releases-empty">
-          No releases yet. Create the first release to get started.
+          No releases yet.
+          {canCreate ? ' Create the first release to get started.' : ''}
         </p>
       ) : null}
       {showNoResults ? (
@@ -158,7 +151,14 @@ export function ReleasesPage() {
                 <tr>
                   <th>ID</th>
                   <SortableHeader
-                    label="Name / version"
+                    label="Version"
+                    column="version"
+                    active={list.sortKey === 'version'}
+                    direction={list.sortDirection}
+                    onClick={() => list.changeSort('version')}
+                  />
+                  <SortableHeader
+                    label="Name"
                     column="name"
                     active={list.sortKey === 'name'}
                     direction={list.sortDirection}
@@ -180,11 +180,11 @@ export function ReleasesPage() {
                     onClick={() => list.changeSort('status')}
                   />
                   <SortableHeader
-                    label="Release date"
-                    column="releaseDate"
-                    active={list.sortKey === 'releaseDate'}
+                    label="Target date"
+                    column="targetDate"
+                    active={list.sortKey === 'targetDate'}
                     direction={list.sortDirection}
-                    onClick={() => list.changeSort('releaseDate')}
+                    onClick={() => list.changeSort('targetDate')}
                   />
                   <SortableHeader
                     className="rel-table__optional"
@@ -198,52 +198,56 @@ export function ReleasesPage() {
                 </tr>
               </thead>
               <tbody>
-                {list.pagedReleases.map((release) => (
-                  <tr key={release.id} data-testid={`release-row-${release.id}`}>
-                    <td>
-                      <Link to={releaseDetailsPath(release.id)}>{release.id}</Link>
-                    </td>
-                    <td>
-                      <Link to={releaseDetailsPath(release.id)}>{release.name}</Link>
-                    </td>
-                    <td className="rel-table__optional">{release.description || '—'}</td>
-                    <td>{release.projectName}</td>
-                    <td>
-                      <ReleaseStatusBadge status={release.status} />
-                    </td>
-                    <td>{formatReleaseDate(release.releaseDate)}</td>
-                    <td className="rel-table__optional">{formatIsoDate(release.createdAt)}</td>
-                    <td>
-                      <div className="rel-table__actions">
-                        <Link
-                          className="rel-table__open"
-                          to={releaseDetailsPath(release.id)}
-                          data-testid={`open-release-${release.id}`}
-                        >
-                          Open
-                        </Link>
-                        <Button
-                          variant="ghost"
-                          data-testid={`edit-release-${release.id}`}
-                          onClick={() => {
-                            setSelected(release)
-                            setActionError(null)
-                            setFormMode('edit')
-                          }}
-                        >
-                          Edit
-                        </Button>
-                        <Button
-                          variant="danger"
-                          data-testid={`delete-release-${release.id}`}
-                          onClick={() => setToDelete(release)}
-                        >
-                          Delete
-                        </Button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                {list.pagedReleases.map((release) => {
+                  const project = list.projects.find((item) => item.id === release.projectId)
+                  const canManage = canManageReleases(
+                    user?.role,
+                    release.projectOwnerId ?? project?.ownerId,
+                    user?.id,
+                  )
+                  return (
+                    <tr key={release.id} data-testid={`release-row-${release.id}`}>
+                      <td>
+                        <Link to={releaseDetailsPath(release.id)}>{release.id}</Link>
+                      </td>
+                      <td>{release.version}</td>
+                      <td>
+                        <Link to={releaseDetailsPath(release.id)}>{release.name}</Link>
+                      </td>
+                      <td className="rel-table__optional">{release.description || '—'}</td>
+                      <td>{release.projectName}</td>
+                      <td>
+                        <ReleaseStatusBadge status={release.status} />
+                      </td>
+                      <td>{formatReleaseDate(release.targetDate)}</td>
+                      <td className="rel-table__optional">{formatIsoDate(release.createdAt)}</td>
+                      <td>
+                        <div className="rel-table__actions">
+                          <Link
+                            className="rel-table__open"
+                            to={releaseDetailsPath(release.id)}
+                            data-testid={`open-release-${release.id}`}
+                          >
+                            Open
+                          </Link>
+                          {canManage ? (
+                            <Button
+                              variant="ghost"
+                              data-testid={`edit-release-${release.id}`}
+                              onClick={() => {
+                                setSelected(release)
+                                setActionError(null)
+                                setFormMode('edit')
+                              }}
+                            >
+                              Edit
+                            </Button>
+                          ) : null}
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })}
               </tbody>
             </table>
           </div>
@@ -276,22 +280,11 @@ export function ReleasesPage() {
         isOpen={formMode !== 'closed'}
         title={formMode === 'edit' ? 'Edit release' : 'Create release'}
         release={formMode === 'edit' ? selected : null}
-        projects={list.projects}
+        projects={formMode === 'edit' ? list.projects : manageableProjects}
         isSubmitting={isSaving}
         submitError={actionError}
         onClose={() => setFormMode('closed')}
         onSubmit={handleSave}
-      />
-      <ConfirmDialog
-        isOpen={Boolean(toDelete)}
-        title="Delete release"
-        message={`Delete release “${toDelete?.id ?? ''}”? Projects, bugs, test cases, suites, and runs will not be deleted.`}
-        confirmLabel="Delete release"
-        isBusy={isDeleting}
-        onCancel={() => setToDelete(null)}
-        onConfirm={() => {
-          void handleDelete()
-        }}
       />
     </section>
   )

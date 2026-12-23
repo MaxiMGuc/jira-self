@@ -1,12 +1,12 @@
-import { createContext, useContext, useMemo, useState, type ReactNode } from 'react'
-import { clearStoredSession, readStoredSession, writeStoredSession } from './sessionStorage'
-import { login as loginRequest } from '../services/authService'
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { fetchCurrentUser, login as loginRequest, logout as logoutRequest } from '../services/authService'
 import type { SessionUser } from '../types/user'
 
 type AuthContextValue = {
   user: SessionUser | null
+  isReady: boolean
   login: (identifier: string, password: string) => Promise<void>
-  logout: () => void
+  logout: () => Promise<void>
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
@@ -16,22 +16,50 @@ type AuthProviderProps = {
 }
 
 export function AuthProvider({ children }: AuthProviderProps) {
-  const [user, setUser] = useState<SessionUser | null>(() => readStoredSession())
+  const [user, setUser] = useState<SessionUser | null>(null)
+  const [isReady, setIsReady] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    async function restore() {
+      try {
+        const current = await fetchCurrentUser()
+        if (!cancelled) {
+          setUser(current)
+        }
+      } catch {
+        if (!cancelled) {
+          setUser(null)
+        }
+      } finally {
+        if (!cancelled) {
+          setIsReady(true)
+        }
+      }
+    }
+    void restore()
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   const value = useMemo<AuthContextValue>(
     () => ({
       user,
+      isReady,
       async login(identifier: string, password: string) {
         const nextUser = await loginRequest(identifier, password)
-        writeStoredSession(nextUser)
         setUser(nextUser)
       },
-      logout() {
-        clearStoredSession()
-        setUser(null)
+      async logout() {
+        try {
+          await logoutRequest()
+        } finally {
+          setUser(null)
+        }
       },
     }),
-    [user],
+    [isReady, user],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

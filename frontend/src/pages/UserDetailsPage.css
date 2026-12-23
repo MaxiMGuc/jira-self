@@ -83,6 +83,15 @@
   background: var(--color-surface);
 }
 
+.usr-assignment-list {
+  margin: 0 0 1rem;
+  padding-left: 1.15rem;
+}
+
+.usr-assignment-list li {
+  margin: 0.25rem 0;
+}
+
 @media (max-width: 900px) {
   .usr-details__meta {
     grid-template-columns: 1fr 1fr;

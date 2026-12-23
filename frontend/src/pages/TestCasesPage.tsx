@@ -10,7 +10,13 @@ import { SelectField } from '../components/ui/SelectField'
 import { TextField } from '../components/ui/TextField'
 import { usePageTitle } from '../hooks/usePageTitle'
 import { TEST_CASES_PAGE_SIZE, useTestCaseList } from '../hooks/useTestCaseList'
-import { createTestCase, deleteTestCase, updateTestCase } from '../services/testCaseService'
+import {
+  createBackendTestCase,
+  deleteBackendTestCase,
+  getBackendTestCaseByCode,
+  readTestCaseApiError,
+  updateBackendTestCase,
+} from '../services/backendTestCaseService'
 import { TEST_CASE_PRIORITIES, TEST_CASE_STATUSES, type TestCase, type TestCaseDraft } from '../types/testCase'
 import { formatIsoDate } from '../utils/projectDisplay'
 import { testCaseDetailsPath } from '../utils/routes'
@@ -34,23 +40,21 @@ export function TestCasesPage() {
   const [isDeleting, setIsDeleting] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
 
-  const authorId = user?.id ?? 'temporary-user-qa-demo'
-
   async function handleSave(draft: TestCaseDraft) {
     setIsSaving(true)
     setActionError(null)
     try {
       if (formMode === 'edit' && selected) {
-        await updateTestCase(selected.id, draft)
+        await updateBackendTestCase(selected.id, draft, list.projects, list.bugs)
       } else {
-        await createTestCase(draft, authorId)
+        await createBackendTestCase(draft, list.projects, list.bugs)
         list.setPage(1)
       }
       setFormMode('closed')
       setSelected(null)
       await list.reload()
-    } catch {
-      setActionError('Unable to save the test case.')
+    } catch (error) {
+      setActionError(readTestCaseApiError(error))
     } finally {
       setIsSaving(false)
     }
@@ -63,17 +67,28 @@ export function TestCasesPage() {
     setIsDeleting(true)
     setActionError(null)
     try {
-      await deleteTestCase(toDelete.id)
+      await deleteBackendTestCase(toDelete.id)
       setToDelete(null)
       await list.reload()
-    } catch {
-      setActionError('Unable to delete the test case.')
+    } catch (error) {
+      setActionError(readTestCaseApiError(error))
     } finally {
       setIsDeleting(false)
     }
   }
 
-  const showEmptyCatalog = !list.isLoading && list.testCases.length === 0
+  async function openEditor(item: TestCase) {
+    setActionError(null)
+    try {
+      const full = await getBackendTestCaseByCode(item.id, list.projects, list.bugs)
+      setSelected(full ?? item)
+      setFormMode('edit')
+    } catch (error) {
+      setActionError(readTestCaseApiError(error))
+    }
+  }
+
+  const showEmptyCatalog = !list.isLoading && !list.error && list.testCases.length === 0
   const showNoResults = !list.isLoading && list.testCases.length > 0 && list.filteredCount === 0
 
   return (
@@ -83,20 +98,22 @@ export function TestCasesPage() {
           <h1 className="tc-page__title">Test Cases</h1>
           <p className="tc-page__subtitle">Manual test cases for DefectFlow projects.</p>
         </div>
-        <Button
-          data-testid="create-test-case"
-          onClick={() => {
-            setSelected(null)
-            setActionError(null)
-            setFormMode('create')
-          }}
-        >
-          Create Test Case
-        </Button>
+        {user?.role === 'DEVELOPER' ? null : (
+          <Button
+            data-testid="create-test-case"
+            onClick={() => {
+              setSelected(null)
+              setActionError(null)
+              setFormMode('create')
+            }}
+          >
+            Create Test Case
+          </Button>
+        )}
       </header>
       <p className="tc-page__notice">
-        Test case records are temporary frontend data. Replace <code>testCaseService</code> with the Java
-        Core REST API when it is available.
+        Test cases and steps are stored in PostgreSQL. Test Suites and Test Runs
+        use the same catalog records.
       </p>
 
       <div className="tc-page__filters">
@@ -226,9 +243,7 @@ export function TestCasesPage() {
                           variant="ghost"
                           data-testid={`edit-test-case-${item.id}`}
                           onClick={() => {
-                            setSelected(item)
-                            setActionError(null)
-                            setFormMode('edit')
+                            void openEditor(item)
                           }}
                         >
                           Edit
@@ -286,7 +301,7 @@ export function TestCasesPage() {
       <ConfirmDialog
         isOpen={Boolean(toDelete)}
         title="Delete test case"
-        message={`Delete “${toDelete?.id ?? ''}”? This temporary record will be removed from the frontend store.`}
+        message={`Delete “${toDelete?.id ?? ''}”? This test case and its steps will be removed from PostgreSQL.`}
         confirmLabel="Delete"
         isBusy={isDeleting}
         onCancel={() => setToDelete(null)}

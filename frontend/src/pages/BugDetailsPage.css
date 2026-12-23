@@ -12,6 +12,12 @@
   margin-bottom: 1.1rem;
 }
 
+.bug-details__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
 .bug-details__id {
   margin: 0 0 0.25rem;
   color: var(--color-text-muted);

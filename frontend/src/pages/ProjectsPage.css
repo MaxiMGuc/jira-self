@@ -31,7 +31,7 @@
 
 .projects-page__toolbar {
   display: grid;
-  grid-template-columns: minmax(0, 1.6fr) minmax(10rem, 0.7fr);
+  grid-template-columns: minmax(0, 1.6fr) minmax(10rem, 0.7fr) minmax(10rem, 0.8fr);
   gap: 0.8rem;
   margin-bottom: 1rem;
 }

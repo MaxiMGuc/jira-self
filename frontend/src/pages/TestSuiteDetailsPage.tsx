@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
+import { useAuth } from '../auth/AuthContext'
 import { AddTestCasesModal } from '../components/testSuites/AddTestCasesModal'
 import { TestSuiteFormModal } from '../components/testSuites/TestSuiteFormModal'
 import { TestCasePriorityBadge, TestCaseStatusBadge } from '../components/testCases/TestCaseBadges'
+import { Alert } from '../components/ui/Alert'
 import { Button } from '../components/ui/Button'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 import { usePageTitle } from '../hooks/usePageTitle'
+import { listBackendTestCases } from '../services/backendTestCaseService'
 import { listProjects } from '../services/projectService'
-import { listTestCases } from '../services/testCaseService'
 import {
-  addTestCasesToSuite,
   getTestSuiteById,
-  removeTestCaseFromSuite,
+  readSuiteApiError,
   updateTestSuite,
 } from '../services/testSuiteService'
 import type { Project } from '../types/project'
@@ -19,22 +20,26 @@ import type { TestCase } from '../types/testCase'
 import type { TestSuite, TestSuiteFormData } from '../types/testSuite'
 import { formatIsoDateTime } from '../utils/bugDisplay'
 import { projectDetailsPath, ROUTE_PATHS, testCaseDetailsPath } from '../utils/routes'
+import { canManageSuites } from '../utils/testExecutionAccess'
 import './TestSuiteDetailsPage.css'
 
 export function TestSuiteDetailsPage() {
   const { id } = useParams()
+  const { user } = useAuth()
   const [suite, setSuite] = useState<TestSuite | null>(null)
   const [project, setProject] = useState<Project | null>(null)
   const [projects, setProjects] = useState<Project[]>([])
   const [allCases, setAllCases] = useState<TestCase[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [notFound, setNotFound] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   const [isEditing, setIsEditing] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [isAdding, setIsAdding] = useState(false)
   const [isAddOpen, setIsAddOpen] = useState(false)
-  const [toRemove, setToRemove] = useState<TestCase | { id: string } | null>(null)
+  const [membershipError, setMembershipError] = useState<string | null>(null)
+  const [toRemove, setToRemove] = useState<TestCase | null>(null)
   const [isRemoving, setIsRemoving] = useState(false)
 
   usePageTitle(suite?.id ?? 'Test Suite')
@@ -46,28 +51,49 @@ export function TestSuiteDetailsPage() {
       return
     }
     setIsLoading(true)
-    const [nextSuite, nextProjects, nextCases] = await Promise.all([
-      getTestSuiteById(id),
-      listProjects(),
-      listTestCases(),
-    ])
-    if (!nextSuite) {
-      setSuite(null)
-      setNotFound(true)
+    setError(null)
+    try {
+      const nextProjects = await listProjects()
+      const [nextSuite, nextCases] = await Promise.all([
+        getTestSuiteById(id),
+        listBackendTestCases(nextProjects, []),
+      ])
+      if (!nextSuite) {
+        setSuite(null)
+        setNotFound(true)
+        return
+      }
+      setSuite(nextSuite)
+      setProjects(nextProjects)
+      setAllCases(nextCases)
+      setProject(nextProjects.find((item) => item.id === nextSuite.projectId) ?? null)
+      setNotFound(false)
+    } catch (loadError) {
+      setError(readSuiteApiError(loadError))
+    } finally {
       setIsLoading(false)
-      return
     }
-    setSuite(nextSuite)
-    setProjects(nextProjects)
-    setAllCases(nextCases)
-    setProject(nextProjects.find((item) => item.id === nextSuite.projectId) ?? null)
-    setNotFound(false)
-    setIsLoading(false)
   }, [id])
 
   useEffect(() => {
     void load()
   }, [load])
+
+  async function saveMembership(nextDatabaseIds: number[]) {
+    if (!suite) {
+      return
+    }
+    await updateTestSuite(
+      suite.id,
+      { name: suite.name, description: suite.description, projectId: suite.projectId },
+      nextDatabaseIds,
+    )
+    await load()
+  }
+
+  function memberDatabaseIds(): number[] {
+    return (suite?.testCases ?? []).map((item) => item.id)
+  }
 
   async function handleSave(form: TestSuiteFormData) {
     if (!suite) {
@@ -76,25 +102,27 @@ export function TestSuiteDetailsPage() {
     setIsSaving(true)
     setSaveError(null)
     try {
-      await updateTestSuite(suite.id, form)
+      await updateTestSuite(suite.id, form, memberDatabaseIds())
       setIsEditing(false)
       await load()
-    } catch {
-      setSaveError('Unable to save the test suite.')
+    } catch (saveErr) {
+      setSaveError(readSuiteApiError(saveErr))
     } finally {
       setIsSaving(false)
     }
   }
 
-  async function handleAdd(testCaseIds: string[]) {
+  async function handleAdd(testCaseDatabaseIds: number[]) {
     if (!suite) {
       return
     }
     setIsAdding(true)
+    setMembershipError(null)
     try {
-      await addTestCasesToSuite(suite.id, testCaseIds)
+      await saveMembership([...memberDatabaseIds(), ...testCaseDatabaseIds])
       setIsAddOpen(false)
-      await load()
+    } catch (addError) {
+      setMembershipError(readSuiteApiError(addError))
     } finally {
       setIsAdding(false)
     }
@@ -105,10 +133,15 @@ export function TestSuiteDetailsPage() {
       return
     }
     setIsRemoving(true)
+    setMembershipError(null)
     try {
-      await removeTestCaseFromSuite(suite.id, toRemove.id)
+      const remaining = (suite.testCases ?? [])
+        .filter((item) => item.code !== toRemove.id)
+        .map((item) => item.id)
+      await saveMembership(remaining)
       setToRemove(null)
-      await load()
+    } catch (removeError) {
+      setMembershipError(readSuiteApiError(removeError))
     } finally {
       setIsRemoving(false)
     }
@@ -118,11 +151,21 @@ export function TestSuiteDetailsPage() {
     return <p className="ts-details__state">Loading test suite…</p>
   }
 
+  if (error) {
+    return (
+      <section>
+        <h1 className="ts-details__title">Unable to load suite</h1>
+        <Alert>{error}</Alert>
+        <Link to={ROUTE_PATHS.testSuites}>Back to test suites</Link>
+      </section>
+    )
+  }
+
   if (notFound || !suite) {
     return (
       <section data-testid="test-suite-not-found">
         <h1 className="ts-details__title">Test suite not found</h1>
-        <p className="ts-details__state">This test suite does not exist in the temporary store.</p>
+        <p className="ts-details__state">This test suite does not exist in PostgreSQL.</p>
         <p>
           <Link to={ROUTE_PATHS.testSuites}>Back to test suites</Link>
         </p>
@@ -130,12 +173,9 @@ export function TestSuiteDetailsPage() {
     )
   }
 
+  const canManage = canManageSuites(user?.role, project?.ownerId, user?.id)
   const projectCases = allCases.filter((item) => item.projectId === suite.projectId)
-  const members = suite.testCaseIds.map((testCaseId) => {
-    const found = allCases.find((item) => item.id === testCaseId)
-    return found ?? { missingId: testCaseId }
-  })
-  const resolvedCount = members.filter((item) => !('missingId' in item)).length
+  const members = [...(suite.testCases ?? [])].sort((left, right) => left.position - right.position)
 
   return (
     <section className="ts-details" data-testid="test-suite-details">
@@ -150,16 +190,18 @@ export function TestSuiteDetailsPage() {
           <h1 className="ts-details__title">{suite.name}</h1>
           <p className="ts-details__description">{suite.description || 'No description provided.'}</p>
         </div>
-        <Button
-          variant="ghost"
-          data-testid="edit-test-suite-details"
-          onClick={() => {
-            setSaveError(null)
-            setIsEditing(true)
-          }}
-        >
-          Edit
-        </Button>
+        {canManage ? (
+          <Button
+            variant="ghost"
+            data-testid="edit-test-suite-details"
+            onClick={() => {
+              setSaveError(null)
+              setIsEditing(true)
+            }}
+          >
+            Edit
+          </Button>
+        ) : null}
       </header>
 
       <dl className="ts-details__meta">
@@ -171,13 +213,13 @@ export function TestSuiteDetailsPage() {
                 {project.name}
               </Link>
             ) : (
-              <span data-testid="test-suite-missing-project">Unknown project</span>
+              <span>Unknown project</span>
             )}
           </dd>
         </div>
         <div>
           <dt>Test cases</dt>
-          <dd data-testid="test-suite-case-count">{resolvedCount}</dd>
+          <dd data-testid="test-suite-case-count">{suite.testCaseIds.length}</dd>
         </div>
         <div>
           <dt>Created</dt>
@@ -190,25 +232,24 @@ export function TestSuiteDetailsPage() {
       </dl>
 
       <section className="ts-details__section">
+        {membershipError ? <Alert>{membershipError}</Alert> : null}
         <div className="ts-details__section-head">
           <div>
             <h2>Test cases in this suite</h2>
             <p className="ts-details__hint">
-              These are existing catalog cases grouped for later execution. Removing a case from the suite
-              does not delete it.
+              Editing this list does not change historical test runs created from the suite.
             </p>
           </div>
-          <Button data-testid="open-add-test-cases" onClick={() => setIsAddOpen(true)}>
-            Add Test Cases
-          </Button>
+          {canManage ? (
+            <Button data-testid="open-add-test-cases" onClick={() => setIsAddOpen(true)}>
+              Add Test Cases
+            </Button>
+          ) : null}
         </div>
 
         {members.length === 0 ? (
           <div className="ts-details__empty" data-testid="test-suite-empty-cases">
             <p>No test cases in this suite yet.</p>
-            <Button data-testid="empty-add-test-cases" onClick={() => setIsAddOpen(true)}>
-              Add Test Cases
-            </Button>
           </div>
         ) : (
           <div className="ts-table-wrap">
@@ -223,57 +264,32 @@ export function TestSuiteDetailsPage() {
                 </tr>
               </thead>
               <tbody>
-                {members.map((item) => {
-                  if ('missingId' in item) {
-                    return (
-                      <tr key={item.missingId} data-testid={`missing-suite-case-${item.missingId}`}>
-                        <td colSpan={4}>
-                          <span className="ts-details__missing">
-                            {item.missingId} is no longer in the temporary test case store.
-                          </span>
-                        </td>
-                        <td>
-                          <Button
-                            variant="danger"
-                            data-testid={`remove-missing-case-${item.missingId}`}
-                            onClick={() => setToRemove({ id: item.missingId })}
-                          >
-                            Remove
-                          </Button>
-                        </td>
-                      </tr>
-                    )
-                  }
+                {members.map((member) => {
+                  const catalog = allCases.find((item) => item.id === member.code) ?? null
                   return (
-                    <tr key={item.id} data-testid={`suite-case-row-${item.id}`}>
+                    <tr key={member.id} data-testid={`suite-case-row-${member.code}`}>
                       <td>
-                        <Link to={testCaseDetailsPath(item.id)}>{item.id}</Link>
+                        <Link to={testCaseDetailsPath(member.code)}>{member.code}</Link>
                       </td>
                       <td>
-                        <Link to={testCaseDetailsPath(item.id)}>{item.title}</Link>
+                        <Link to={testCaseDetailsPath(member.code)}>{member.title}</Link>
                       </td>
                       <td>
-                        <TestCaseStatusBadge status={item.status} />
+                        {catalog ? <TestCaseStatusBadge status={catalog.status} /> : '—'}
                       </td>
                       <td>
-                        <TestCasePriorityBadge priority={item.priority} />
+                        {catalog ? <TestCasePriorityBadge priority={catalog.priority} /> : '—'}
                       </td>
                       <td>
                         <div className="ts-table__actions">
-                          <Link
-                            className="ts-table__open"
-                            to={testCaseDetailsPath(item.id)}
-                            data-testid={`open-suite-case-${item.id}`}
-                          >
+                          <Link className="ts-table__open" to={testCaseDetailsPath(member.code)}>
                             Open
                           </Link>
-                          <Button
-                            variant="danger"
-                            data-testid={`remove-suite-case-${item.id}`}
-                            onClick={() => setToRemove(item)}
-                          >
-                            Remove
-                          </Button>
+                          {canManage && catalog ? (
+                            <Button variant="danger" onClick={() => setToRemove(catalog)}>
+                              Remove
+                            </Button>
+                          ) : null}
                         </div>
                       </td>
                     </tr>
@@ -290,6 +306,9 @@ export function TestSuiteDetailsPage() {
         title="Edit test suite"
         suite={suite}
         projects={projects}
+        testCases={allCases}
+        isLoadingTestCases={false}
+        testCaseLoadError={null}
         isSubmitting={isSaving}
         submitError={saveError}
         onClose={() => setIsEditing(false)}
@@ -298,9 +317,10 @@ export function TestSuiteDetailsPage() {
       <AddTestCasesModal
         isOpen={isAddOpen}
         projectName={project?.name ?? 'Unknown project'}
-        includedIds={suite.testCaseIds}
+        includedDatabaseIds={memberDatabaseIds()}
         candidates={projectCases}
         isSubmitting={isAdding}
+        submitError={membershipError}
         onClose={() => setIsAddOpen(false)}
         onAdd={handleAdd}
       />
@@ -309,7 +329,6 @@ export function TestSuiteDetailsPage() {
         title="Remove from suite"
         message={`Remove “${toRemove?.id ?? ''}” from this suite? The test case itself will not be deleted.`}
         confirmLabel="Remove"
-        loadingLabel="Removing…"
         isBusy={isRemoving}
         onCancel={() => setToRemove(null)}
         onConfirm={() => {

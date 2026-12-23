@@ -8,40 +8,73 @@ import { SelectField } from '../components/ui/SelectField'
 import { TextField } from '../components/ui/TextField'
 import { usePageTitle } from '../hooks/usePageTitle'
 import { TEST_SUITES_PAGE_SIZE, useTestSuiteList } from '../hooks/useTestSuiteList'
-import { createTestSuite, deleteTestSuite, updateTestSuite } from '../services/testSuiteService'
+import { useAuth } from '../auth/AuthContext'
+import { listBackendTestCases } from '../services/backendTestCaseService'
+import { createTestSuite, deleteTestSuite, readSuiteApiError, updateTestSuite } from '../services/testSuiteService'
+import type { TestCase } from '../types/testCase'
 import type { TestSuite, TestSuiteFormData } from '../types/testSuite'
 import { formatIsoDate } from '../utils/projectDisplay'
 import { testSuiteDetailsPath } from '../utils/routes'
+import { canManageSuites } from '../utils/testExecutionAccess'
 import type { TestSuiteSortKey } from '../utils/testSuiteDisplay'
 import './TestSuitesPage.css'
 
 export function TestSuitesPage() {
   usePageTitle('Test Suites')
+  const { user } = useAuth()
   const list = useTestSuiteList()
+  const canCreate = user?.role === 'ADMIN' || user?.role === 'PROJECT_MANAGER' || user?.role === 'QA'
   const [formMode, setFormMode] = useState<'closed' | 'create' | 'edit'>('closed')
   const [selected, setSelected] = useState<TestSuite | null>(null)
   const [isSaving, setIsSaving] = useState(false)
   const [toDelete, setToDelete] = useState<TestSuite | null>(null)
   const [isDeleting, setIsDeleting] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
+  const [testCases, setTestCases] = useState<TestCase[]>([])
+  const [isLoadingTestCases, setIsLoadingTestCases] = useState(false)
+  const [testCaseLoadError, setTestCaseLoadError] = useState<string | null>(null)
 
   async function handleSave(form: TestSuiteFormData) {
     setIsSaving(true)
     setActionError(null)
     try {
       if (formMode === 'edit' && selected) {
-        await updateTestSuite(selected.id, form)
+        await updateTestSuite(
+          selected.id,
+          form,
+          selected.testCases?.map((item) => item.id),
+        )
       } else {
-        await createTestSuite(form)
+        const project = list.projects.find((item) => item.id === form.projectId)
+        if (project?.databaseId == null) {
+          throw new Error('Project was not found.')
+        }
+        await createTestSuite(form, project.databaseId, form.testCaseDatabaseIds ?? [])
         list.setPage(1)
       }
       setFormMode('closed')
       setSelected(null)
       await list.reload()
-    } catch {
-      setActionError('Unable to save the test suite.')
+    } catch (error) {
+      setActionError(readSuiteApiError(error))
     } finally {
       setIsSaving(false)
+    }
+  }
+
+  async function openCreateForm() {
+    setSelected(null)
+    setActionError(null)
+    setTestCaseLoadError(null)
+    setTestCases([])
+    setFormMode('create')
+    setIsLoadingTestCases(true)
+    try {
+      setTestCases(await listBackendTestCases(list.projects, []))
+    } catch (error) {
+      setTestCaseLoadError(readSuiteApiError(error))
+    } finally {
+      setIsLoadingTestCases(false)
     }
   }
 
@@ -55,8 +88,8 @@ export function TestSuitesPage() {
       await deleteTestSuite(toDelete.id)
       setToDelete(null)
       await list.reload()
-    } catch {
-      setActionError('Unable to delete the test suite.')
+    } catch (error) {
+      setActionError(readSuiteApiError(error))
     } finally {
       setIsDeleting(false)
     }
@@ -72,20 +105,17 @@ export function TestSuitesPage() {
           <h1 className="ts-page__title">Test Suites</h1>
           <p className="ts-page__subtitle">Group existing test cases for later execution.</p>
         </div>
-        <Button
-          data-testid="create-test-suite"
-          onClick={() => {
-            setSelected(null)
-            setActionError(null)
-            setFormMode('create')
-          }}
-        >
-          Create Test Suite
-        </Button>
+        {canCreate ? (
+          <Button
+            data-testid="create-test-suite"
+            onClick={() => void openCreateForm()}
+          >
+            Create Test Suite
+          </Button>
+        ) : null}
       </header>
       <p className="ts-page__notice">
-        Suite records are temporary frontend data. Replace <code>testSuiteService</code> with the Java Core
-        REST API when it is available. Deleting a suite does not delete test cases.
+        Test suites are stored in PostgreSQL. A suite with existing test runs cannot be deleted.
       </p>
 
       <div className="ts-page__filters">
@@ -153,7 +183,10 @@ export function TestSuitesPage() {
                 </tr>
               </thead>
               <tbody>
-                {list.pagedSuites.map((suite) => (
+                {list.pagedSuites.map((suite) => {
+                  const project = list.projects.find((item) => item.id === suite.projectId)
+                  const canManage = canManageSuites(user?.role, project?.ownerId, user?.id)
+                  return (
                   <tr key={suite.id} data-testid={`test-suite-row-${suite.id}`}>
                     <td>
                       <Link to={testSuiteDetailsPath(suite.id)}>{suite.id}</Link>
@@ -175,28 +208,33 @@ export function TestSuitesPage() {
                         >
                           Open
                         </Link>
-                        <Button
-                          variant="ghost"
-                          data-testid={`edit-test-suite-${suite.id}`}
-                          onClick={() => {
-                            setSelected(suite)
-                            setActionError(null)
-                            setFormMode('edit')
-                          }}
-                        >
-                          Edit
-                        </Button>
-                        <Button
-                          variant="danger"
-                          data-testid={`delete-test-suite-${suite.id}`}
-                          onClick={() => setToDelete(suite)}
-                        >
-                          Delete
-                        </Button>
+                        {canManage ? (
+                          <>
+                            <Button
+                              variant="ghost"
+                              data-testid={`edit-test-suite-${suite.id}`}
+                              onClick={() => {
+                                setSelected(suite)
+                                setActionError(null)
+                                setFormMode('edit')
+                              }}
+                            >
+                              Edit
+                            </Button>
+                            <Button
+                              variant="danger"
+                              data-testid={`delete-test-suite-${suite.id}`}
+                              onClick={() => setToDelete(suite)}
+                            >
+                              Delete
+                            </Button>
+                          </>
+                        ) : null}
                       </div>
                     </td>
                   </tr>
-                ))}
+                  )
+                })}
               </tbody>
             </table>
           </div>
@@ -230,6 +268,9 @@ export function TestSuitesPage() {
         title={formMode === 'edit' ? 'Edit test suite' : 'Create test suite'}
         suite={formMode === 'edit' ? selected : null}
         projects={list.projects}
+        testCases={testCases}
+        isLoadingTestCases={isLoadingTestCases}
+        testCaseLoadError={testCaseLoadError}
         isSubmitting={isSaving}
         submitError={actionError}
         onClose={() => setFormMode('closed')}

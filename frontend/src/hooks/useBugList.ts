@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { listBugs, listPeople } from '../services/bugService'
-import { listProjects } from '../services/projectService'
+import { listBackendBugs, readBugApiError } from '../services/backendBugService'
+import { useProjectQueryParam } from './useProjectQueryParam'
+import { listProjects, readProjectApiError } from '../services/projectService'
 import type { Bug, BugPriority, BugSeverity, BugStatus, Person } from '../types/bug'
 import type { Project } from '../types/project'
 import { compareBugs, type BugSortKey } from '../utils/bugDisplay'
@@ -37,6 +38,7 @@ export function useBugList() {
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [search, setSearch] = useState('')
+  const [projectId, setProjectId] = useProjectQueryParam()
   const [filters, setFilters] = useState<BugFilters>(EMPTY_FILTERS)
   const [sortKey, setSortKey] = useState<BugSortKey>('updatedAt')
   const [sortDirection, setSortDirection] = useState<SortDirection>('desc')
@@ -46,16 +48,27 @@ export function useBugList() {
     setIsLoading(true)
     setError(null)
     try {
-      const [nextBugs, nextProjects, nextPeople] = await Promise.all([
-        listBugs(),
-        listProjects(),
-        listPeople(),
-      ])
-      setBugs(nextBugs)
+      const nextProjects = await listProjects()
+      const nextBugs = await listBackendBugs(nextProjects)
       setProjects(nextProjects)
-      setPeople(nextPeople)
-    } catch {
-      setError('Unable to load bugs.')
+      setPeople(
+        nextBugs.flatMap((bug) => {
+          const rows: Person[] = []
+          if (bug.assigneeId && bug.assigneeName) {
+            rows.push({ id: bug.assigneeId, username: bug.assigneeId, displayName: bug.assigneeName })
+          }
+          if (bug.reporterId && bug.reporterName) {
+            rows.push({ id: bug.reporterId, username: bug.reporterId, displayName: bug.reporterName })
+          }
+          return rows
+        }),
+      )
+      setBugs(nextBugs)
+    } catch (loadError) {
+      setBugs([])
+      setProjects([])
+      setPeople([])
+      setError(readCombinedLoadError(loadError))
     } finally {
       setIsLoading(false)
     }
@@ -67,7 +80,7 @@ export function useBugList() {
 
   useEffect(() => {
     setPage(1)
-  }, [search, filters])
+  }, [search, filters, projectId])
 
   function changeSort(nextKey: BugSortKey) {
     if (nextKey === sortKey) {
@@ -79,20 +92,25 @@ export function useBugList() {
   }
 
   function setFilter<K extends keyof BugFilters>(key: K, value: BugFilters[K]) {
+    if (key === 'projectId') {
+      setProjectId(String(value))
+      return
+    }
     setFilters((current) => ({ ...current, [key]: value }))
   }
 
   function resetFilters() {
     setSearch('')
+    setProjectId('ALL')
     setFilters(EMPTY_FILTERS)
   }
 
   const namedBugs: BugListItem[] = useMemo(() => {
     return bugs.map((bug) => ({
       ...bug,
-      projectName: projects.find((project) => project.id === bug.projectId)?.name ?? 'Unknown project',
-      assigneeName: people.find((person) => person.id === bug.assigneeId)?.displayName ?? 'Unassigned',
-      reporterName: people.find((person) => person.id === bug.reporterId)?.displayName ?? 'Unknown',
+      projectName: resolveProjectLabel(bug, projects),
+      assigneeName: bug.assigneeName ?? resolvePersonLabel(bug.assigneeId, people, 'Unassigned'),
+      reporterName: bug.reporterName ?? resolvePersonLabel(bug.reporterId, people, `Missing reporter (id ${bug.reporterId})`),
     }))
   }, [bugs, people, projects])
 
@@ -105,14 +123,14 @@ export function useBugList() {
         bug.id.toLowerCase().includes(query)
       return (
         matchesSearch &&
-        (filters.projectId === 'ALL' || bug.projectId === filters.projectId) &&
+        (projectId === 'ALL' || bug.projectId === projectId) &&
         (filters.status === 'ALL' || bug.status === (filters.status as BugStatus)) &&
         (filters.priority === 'ALL' || bug.priority === (filters.priority as BugPriority)) &&
         (filters.severity === 'ALL' || bug.severity === (filters.severity as BugSeverity)) &&
         (filters.assigneeId === 'ALL' || bug.assigneeId === filters.assigneeId)
       )
     })
-  }, [filters, namedBugs, search])
+  }, [filters, namedBugs, projectId, search])
 
   const sortedBugs = useMemo(() => {
     return [...filteredBugs].sort((left, right) => compareBugs(left, right, sortKey, sortDirection))
@@ -123,7 +141,9 @@ export function useBugList() {
   const pageStart = (currentPage - 1) * BUGS_PAGE_SIZE
   const pagedBugs = sortedBugs.slice(pageStart, pageStart + BUGS_PAGE_SIZE)
   const hasActiveFilters =
-    search.trim().length > 0 || Object.values(filters).some((value) => value !== 'ALL')
+    search.trim().length > 0
+    || projectId !== 'ALL'
+    || Object.values(filters).some((value) => value !== 'ALL')
 
   return {
     bugs,
@@ -135,7 +155,7 @@ export function useBugList() {
     error,
     search,
     setSearch,
-    filters,
+    filters: { ...filters, projectId },
     setFilter,
     resetFilters,
     hasActiveFilters,
@@ -147,4 +167,34 @@ export function useBugList() {
     setPage,
     reload,
   }
+}
+
+function resolveProjectLabel(bug: Bug, projects: Project[]): string {
+  const project = projects.find((item) => item.id === bug.projectId)
+  if (project) {
+    return project.name
+  }
+  if (bug.projectDatabaseId != null) {
+    return `Missing project (id ${bug.projectDatabaseId})`
+  }
+  return 'Missing project'
+}
+
+function resolvePersonLabel(personId: string, people: Person[], emptyLabel: string): string {
+  if (!personId) {
+    return emptyLabel
+  }
+  return people.find((person) => person.id === personId)?.displayName ?? `Missing user (id ${personId})`
+}
+
+function readCombinedLoadError(error: unknown): string {
+  const bugMessage = readBugApiError(error)
+  if (bugMessage !== 'Unable to complete the bug request.') {
+    return bugMessage
+  }
+  const projectMessage = readProjectApiError(error)
+  if (projectMessage !== 'Unable to complete the project request.') {
+    return projectMessage
+  }
+  return 'Unable to load bugs.'
 }

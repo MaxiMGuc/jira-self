@@ -28,15 +28,27 @@ export const BUG_TRANSITION_ACTIONS = [
 export type BugTransitionAction = (typeof BUG_TRANSITION_ACTIONS)[number]
 
 export type Bug = {
+  /** Public bug code used in routes, for example `BUG-1001`. */
   id: string
+  /** PostgreSQL identity. Present for API-backed bugs. */
+  databaseId?: number
   title: string
   description: string
+  /** Public project code when the project can be resolved. */
   projectId: string
+  /** Numeric `projects.id` from the API. */
+  projectDatabaseId?: number
+  projectName?: string
+  projectOwnerId?: number | null
   status: BugStatus
   priority: BugPriority
   severity: BugSeverity
+  /** Numeric user id as a string, or empty when unassigned. */
   assigneeId: string
+  /** Numeric reporter user id as a string. */
   reporterId: string
+  assigneeName?: string
+  reporterName?: string
   environment: string
   createdAt: string
   updatedAt: string

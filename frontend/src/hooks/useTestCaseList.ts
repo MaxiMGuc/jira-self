@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { listBugs, listPeople } from '../services/bugService'
-import { listProjects } from '../services/projectService'
-import { listTestCases } from '../services/testCaseService'
-import type { Bug, Person } from '../types/bug'
+import { listBackendBugs, readBugApiError } from '../services/backendBugService'
+import {
+  listBackendTestCases,
+  readTestCaseApiError,
+} from '../services/backendTestCaseService'
+import { listProjects, readProjectApiError } from '../services/projectService'
+import { useProjectQueryParam } from './useProjectQueryParam'
+import type { Bug } from '../types/bug'
 import type { Project } from '../types/project'
 import type { TestCase, TestCasePriority, TestCaseStatus } from '../types/testCase'
 import { compareTestCases, type TestCaseSortKey } from '../utils/testCaseDisplay'
@@ -30,11 +34,11 @@ const EMPTY_FILTERS: TestCaseFilters = {
 export function useTestCaseList() {
   const [testCases, setTestCases] = useState<TestCase[]>([])
   const [projects, setProjects] = useState<Project[]>([])
-  const [people, setPeople] = useState<Person[]>([])
   const [bugs, setBugs] = useState<Bug[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [search, setSearch] = useState('')
+  const [projectId, setProjectId] = useProjectQueryParam()
   const [filters, setFilters] = useState<TestCaseFilters>(EMPTY_FILTERS)
   const [sortKey, setSortKey] = useState<TestCaseSortKey>('updatedAt')
   const [sortDirection, setSortDirection] = useState<SortDirection>('desc')
@@ -44,18 +48,17 @@ export function useTestCaseList() {
     setIsLoading(true)
     setError(null)
     try {
-      const [nextCases, nextProjects, nextPeople, nextBugs] = await Promise.all([
-        listTestCases(),
-        listProjects(),
-        listPeople(),
-        listBugs(),
-      ])
-      setTestCases(nextCases)
+      const nextProjects = await listProjects()
+      const nextBugs = await listBackendBugs(nextProjects)
+      const nextCases = await listBackendTestCases(nextProjects, nextBugs)
       setProjects(nextProjects)
-      setPeople(nextPeople)
       setBugs(nextBugs)
-    } catch {
-      setError('Unable to load test cases.')
+      setTestCases(nextCases)
+    } catch (loadError) {
+      setTestCases([])
+      setProjects([])
+      setBugs([])
+      setError(readCombinedLoadError(loadError))
     } finally {
       setIsLoading(false)
     }
@@ -67,7 +70,7 @@ export function useTestCaseList() {
 
   useEffect(() => {
     setPage(1)
-  }, [search, filters])
+  }, [search, filters, projectId])
 
   function changeSort(nextKey: TestCaseSortKey) {
     if (nextKey === sortKey) {
@@ -79,11 +82,16 @@ export function useTestCaseList() {
   }
 
   function setFilter<K extends keyof TestCaseFilters>(key: K, value: TestCaseFilters[K]) {
+    if (key === 'projectId') {
+      setProjectId(String(value))
+      return
+    }
     setFilters((current) => ({ ...current, [key]: value }))
   }
 
   function resetFilters() {
     setSearch('')
+    setProjectId('ALL')
     setFilters(EMPTY_FILTERS)
   }
 
@@ -91,9 +99,9 @@ export function useTestCaseList() {
     return testCases.map((item) => ({
       ...item,
       projectName: projects.find((project) => project.id === item.projectId)?.name ?? 'Unknown project',
-      authorName: people.find((person) => person.id === item.authorId)?.displayName ?? 'Unknown',
+      authorName: item.authorName?.trim() || 'Unknown',
     }))
-  }, [people, projects, testCases])
+  }, [projects, testCases])
 
   const filteredCases = useMemo(() => {
     const query = search.trim().toLowerCase()
@@ -104,12 +112,12 @@ export function useTestCaseList() {
         item.id.toLowerCase().includes(query)
       return (
         matchesSearch &&
-        (filters.projectId === 'ALL' || item.projectId === filters.projectId) &&
+        (projectId === 'ALL' || item.projectId === projectId) &&
         (filters.priority === 'ALL' || item.priority === (filters.priority as TestCasePriority)) &&
         (filters.status === 'ALL' || item.status === (filters.status as TestCaseStatus))
       )
     })
-  }, [filters, namedCases, search])
+  }, [filters, namedCases, projectId, search])
 
   const sortedCases = useMemo(() => {
     return [...filteredCases].sort((left, right) =>
@@ -122,20 +130,21 @@ export function useTestCaseList() {
   const pageStart = (currentPage - 1) * TEST_CASES_PAGE_SIZE
   const pagedCases = sortedCases.slice(pageStart, pageStart + TEST_CASES_PAGE_SIZE)
   const hasActiveFilters =
-    search.trim().length > 0 || Object.values(filters).some((value) => value !== 'ALL')
+    search.trim().length > 0
+    || projectId !== 'ALL'
+    || Object.values(filters).some((value) => value !== 'ALL')
 
   return {
     testCases,
     pagedCases,
     filteredCount: filteredCases.length,
     projects,
-    people,
     bugs,
     isLoading,
     error,
     search,
     setSearch,
-    filters,
+    filters: { ...filters, projectId },
     setFilter,
     resetFilters,
     hasActiveFilters,
@@ -147,4 +156,16 @@ export function useTestCaseList() {
     setPage,
     reload,
   }
+}
+
+function readCombinedLoadError(error: unknown): string {
+  const testCaseMessage = readTestCaseApiError(error)
+  if (testCaseMessage !== 'Unable to complete the test case request.') {
+    return testCaseMessage
+  }
+  const projectMessage = readProjectApiError(error)
+  if (projectMessage !== 'Unable to complete the project request.') {
+    return projectMessage
+  }
+  return readBugApiError(error)
 }

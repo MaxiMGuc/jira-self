@@ -1,14 +1,14 @@
 import { useState, type FormEvent } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { getSafeRedirectPath } from '../auth/redirect'
 import { useAuth } from '../auth/AuthContext'
-import { TEMPORARY_FRONTEND_CREDENTIALS } from '../auth/temporaryFrontendAuth'
 import { Alert } from '../components/ui/Alert'
 import { Button } from '../components/ui/Button'
 import { PasswordField } from '../components/ui/PasswordField'
 import { TextField } from '../components/ui/TextField'
 import { usePageTitle } from '../hooks/usePageTitle'
-import { APP_NAME } from '../utils/routes'
+import { readAuthApiError } from '../services/authService'
+import { APP_NAME, ROUTE_PATHS } from '../utils/routes'
 import './LoginPage.css'
 
 type FieldErrors = {
@@ -26,6 +26,7 @@ export function LoginPage() {
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
   const [formError, setFormError] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const registered = Boolean((location.state as { registered?: boolean } | null)?.registered)
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -42,7 +43,7 @@ export function LoginPage() {
       await login(identifier, password)
       navigate(getSafeRedirectPath(location.state), { replace: true })
     } catch (error) {
-      setFormError(error instanceof Error ? error.message : 'Unable to sign in.')
+      setFormError(readAuthApiError(error))
     } finally {
       setIsSubmitting(false)
     }
@@ -59,16 +60,9 @@ export function LoginPage() {
         </div>
         <h1 className="login-page__title">Sign in</h1>
         <p className="login-page__hint">
-          Bug tracking and test management for QA, developers, and project
-          managers.
+          Bug tracking and test management for QA, developers, and project managers.
         </p>
-        <p className="login-page__notice">
-          Temporary frontend-only sign-in. This is not real authentication and
-          will be replaced by the Java Core REST API. Use{' '}
-          <strong>{TEMPORARY_FRONTEND_CREDENTIALS.username}</strong> or{' '}
-          <strong>{TEMPORARY_FRONTEND_CREDENTIALS.email}</strong> with password{' '}
-          <strong>{TEMPORARY_FRONTEND_CREDENTIALS.password}</strong>.
-        </p>
+        {registered ? <Alert>Account created. Sign in with your username or email.</Alert> : null}
         {formError ? <Alert testId="login-error">{formError}</Alert> : null}
         <form className="login-page__form" onSubmit={handleSubmit} noValidate>
           <TextField
@@ -103,6 +97,9 @@ export function LoginPage() {
             Sign in
           </Button>
         </form>
+        <p className="login-page__hint">
+          No account yet? <Link to={ROUTE_PATHS.register} data-testid="login-register-link">Create one</Link>
+        </p>
       </div>
     </div>
   )

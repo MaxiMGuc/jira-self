@@ -20,7 +20,7 @@ important project decisions.
 # 2. Primary Development Model
 
 The project owner is personally responsible for implementing and
-understanding the Java Core backend.
+understanding the Java / Spring Boot backend.
 
 This is intentional.
 
@@ -58,18 +58,18 @@ interview.
 DefectFlow is an educational university/pet project, not a production
 enterprise system.
 
-The Java Core backend should remain intentionally small and
+The Spring Boot backend should remain intentionally small and
 understandable.
 
 The goal is to demonstrate practical understanding of:
 
-- Java Core;
+- Java;
 - OOP;
 - collections;
 - exceptions;
 - HTTP;
 - REST API concepts;
-- JDBC;
+- Spring Data JPA;
 - PostgreSQL;
 - layered architecture;
 - basic authentication/authorization concepts;
@@ -87,7 +87,8 @@ The backend does not need to implement every feature of a production
 Bug Tracking System.
 
 Some frontend functionality may remain simplified or be supported by
-a smaller backend implementation.
+a smaller backend implementation. Suites, test runs, releases, and
+bug history are persisted in PostgreSQL in the current MVP.
 
 The final backend should be realistically implementable and
 understandable by a junior Java developer working on a university/pet
@@ -96,9 +97,15 @@ project.
 The AI agent must help the project owner learn and implement the
 backend rather than turning it into a large generated system.
 
-Do not introduce Spring Boot, Spring Data JPA, Hibernate, Spring
-Security, or similar frameworks unless the project owner explicitly
+The owner selected Spring Boot, Spring Data JPA, Hibernate and
+PostgreSQL for the laboratory. Spring Security is already used for
+sessions and CSRF. Keep that stack small. Do not add Spring Cloud,
+Flyway or other extra modules unless the project owner explicitly
 asks for them.
+
+The schema lives in `backend/src/main/resources/schema.sql` (plus
+additive `schema-alter.sql`). Do not add more tables unless
+explicitly requested.
 
 ---
 
@@ -110,17 +117,18 @@ Backend technologies:
 
 - Java 25
 - Maven
-- Java HTTP / REST (keep the server and routing small)
-- JDBC
+- Spring Boot (small REST API)
+- Spring Security (session cookies and CSRF)
+- Spring Data JPA / Hibernate
 - PostgreSQL
-- SQL schema (simple migration scripts if needed)
+- SQL schema (`backend/src/main/resources/schema.sql`)
 - JUnit 5 and related tests
 
 The project owner should personally implement and understand:
 
 - Java classes;
 - domain models;
-- JDBC data access;
+- JPA data access;
 - services;
 - HTTP/REST handlers;
 - request/response DTOs;
@@ -193,9 +201,9 @@ Use a small layered monolith.
 
 Typical layers:
 
-- HTTP/REST handlers;
+- HTTP/REST controllers;
 - services;
-- JDBC repositories;
+- JPA repositories;
 - domain models / DTOs.
 
 Do not introduce microservices unless there is a strong technical reason
@@ -207,9 +215,8 @@ The frontend should communicate with the backend through the REST API.
 
 PostgreSQL is the primary persistent database.
 
-Prefer plain SQL / JDBC. Do not add Flyway, connection pools, or extra
-infrastructure unless the project owner asks for them or they are
-needed to run the demo.
+Keep the schema in `schema.sql`. Do not add Flyway, Liquibase or extra
+infrastructure unless the project owner asks for them.
 
 ---
 
@@ -256,6 +263,14 @@ The frontend should include:
 - empty states;
 - error states;
 - responsive layout.
+
+Current split (keep documentation in sync if this changes):
+
+- API-backed UI: Dashboard project workspace, Projects (CRUD API, no Sidebar tab), Bugs and comments, Test Cases and Test Steps, Test Suites, Test Runs, test execution results, Users directory (ADMIN), Releases (quality overview and quality gates), Reports.
+- Users REST exists; Users pages call it. Login uses session cookies. New accounts come from registration.
+- Temporary frontend data: none for current MVP screens.
+
+Source-based MVP inventory and defense notes: `docs/FINAL_PROJECT_REVIEW.md`.
 
 ---
 
@@ -381,10 +396,9 @@ Test:
 
 Use PostgreSQL.
 
-Use JDBC for data access.
-
-Keep the schema small and explicit (SQL files or a few migration
-scripts). Do not depend on undocumented manual tables for the demo.
+Keep the schema small and explicit in `backend/src/main/resources/schema.sql`
+(and additive `schema-alter.sql`). Do not depend on undocumented manual
+tables for the demo. Do not add tables unless explicitly requested.
 
 Maintain appropriate:
 
@@ -577,10 +591,11 @@ It should be suitable for:
 
 The project should demonstrate practical knowledge of:
 
-- Java Core;
+- Java;
 - OOP;
 - REST APIs;
-- JDBC;
+- Spring Boot;
+- Spring Data JPA;
 - PostgreSQL;
 - basic authentication and authorization;
 - React;

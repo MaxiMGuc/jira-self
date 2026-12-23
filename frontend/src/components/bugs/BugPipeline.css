@@ -1,0 +1,129 @@
+.bug-pipeline {
+  margin: 0 0 1.75rem;
+  min-width: 0;
+}
+
+.bug-pipeline__header {
+  margin-bottom: 0.85rem;
+}
+
+.bug-pipeline__title {
+  margin: 0 0 0.3rem;
+  font-size: 1.15rem;
+}
+
+.bug-pipeline__copy {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.9rem;
+}
+
+.bug-pipeline__board {
+  display: flex;
+  gap: 0.75rem;
+  overflow-x: auto;
+  padding-bottom: 0.5rem;
+}
+
+.bug-pipeline__column {
+  flex: 0 0 16.5rem;
+  display: flex;
+  flex-direction: column;
+  max-height: 28rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-muted);
+}
+
+.bug-pipeline__column-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.7rem 0.8rem;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.bug-pipeline__column-head h3 {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.bug-pipeline__column-head span {
+  min-width: 1.4rem;
+  padding: 0.1rem 0.4rem;
+  border-radius: 999px;
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+.bug-pipeline__cards {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  overflow-y: auto;
+  padding: 0.65rem;
+}
+
+.bug-pipeline__empty {
+  margin: 0;
+  padding: 0.7rem 0.2rem;
+  color: var(--color-text-muted);
+  font-size: 0.85rem;
+}
+
+.bug-pipeline__card {
+  display: block;
+  padding: 0.7rem 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: inherit;
+  text-decoration: none;
+  box-shadow: var(--shadow-card);
+}
+
+.bug-pipeline__card:hover {
+  border-color: var(--color-accent);
+}
+
+.bug-pipeline__code {
+  margin: 0 0 0.25rem;
+  color: var(--color-text-muted);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.bug-pipeline__bug-title {
+  margin: 0 0 0.45rem;
+  font-size: 0.9rem;
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.bug-pipeline__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin-bottom: 0.4rem;
+}
+
+.bug-pipeline__assignee,
+.bug-pipeline__date {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.75rem;
+}
+
+@media (max-width: 560px) {
+  .bug-pipeline__column {
+    flex-basis: 14.5rem;
+    max-height: 22rem;
+  }
+}

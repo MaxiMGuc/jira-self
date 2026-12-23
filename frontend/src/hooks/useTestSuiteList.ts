@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { listProjects } from '../services/projectService'
-import { listTestCases } from '../services/testCaseService'
-import { listTestSuites } from '../services/testSuiteService'
+import { useProjectQueryParam } from './useProjectQueryParam'
+import { listTestSuites, readSuiteApiError } from '../services/testSuiteService'
 import type { Project } from '../types/project'
-import type { TestCase } from '../types/testCase'
 import type { TestSuite } from '../types/testSuite'
 import type { SortDirection } from '../utils/projectDisplay'
 import { compareTestSuites, type TestSuiteSortKey } from '../utils/testSuiteDisplay'
@@ -18,11 +17,10 @@ export type TestSuiteListItem = TestSuite & {
 export function useTestSuiteList() {
   const [suites, setSuites] = useState<TestSuite[]>([])
   const [projects, setProjects] = useState<Project[]>([])
-  const [testCases, setTestCases] = useState<TestCase[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [search, setSearch] = useState('')
-  const [projectId, setProjectId] = useState('ALL')
+  const [projectId, setProjectId] = useProjectQueryParam()
   const [sortKey, setSortKey] = useState<TestSuiteSortKey>('updatedAt')
   const [sortDirection, setSortDirection] = useState<SortDirection>('desc')
   const [page, setPage] = useState(1)
@@ -31,16 +29,11 @@ export function useTestSuiteList() {
     setIsLoading(true)
     setError(null)
     try {
-      const [nextSuites, nextProjects, nextCases] = await Promise.all([
-        listTestSuites(),
-        listProjects(),
-        listTestCases(),
-      ])
+      const [nextSuites, nextProjects] = await Promise.all([listTestSuites(), listProjects()])
       setSuites(nextSuites)
       setProjects(nextProjects)
-      setTestCases(nextCases)
-    } catch {
-      setError('Unable to load test suites.')
+    } catch (error) {
+      setError(readSuiteApiError(error))
     } finally {
       setIsLoading(false)
     }
@@ -69,13 +62,12 @@ export function useTestSuiteList() {
   }
 
   const namedSuites: TestSuiteListItem[] = useMemo(() => {
-    const existingIds = new Set(testCases.map((item) => item.id))
     return suites.map((suite) => ({
       ...suite,
-      projectName: projects.find((project) => project.id === suite.projectId)?.name ?? 'Unknown project',
-      testCaseCount: suite.testCaseIds.filter((id) => existingIds.has(id)).length,
+      projectName: suite.projectName ?? projects.find((project) => project.id === suite.projectId)?.name ?? 'Unknown project',
+      testCaseCount: suite.testCaseIds.length,
     }))
-  }, [projects, suites, testCases])
+  }, [projects, suites])
 
   const filteredSuites = useMemo(() => {
     const query = search.trim().toLowerCase()

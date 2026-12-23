@@ -1,28 +1,28 @@
 # DefectFlow frontend
 
-React + TypeScript SPA for DefectFlow. It will talk to the Java Core REST API
-once those endpoints exist.
+React + TypeScript + Vite SPA. In development it proxies `/api` to the Spring Boot server at `http://localhost:8080`. Authentication uses session cookies (`withCredentials`) and CSRF (`XSRF-TOKEN` / `X-XSRF-TOKEN`), not localStorage.
 
 ## Setup
 
 ```bash
 cd frontend
 npm install
+npm run dev
 ```
 
-Optional: copy `.env.example` to `.env` and set `VITE_API_BASE_URL`.
+Default API base is `/api` (Vite proxy). Optional: copy `.env.example` to `.env` and set `VITE_API_BASE_URL` if the frontend should call the backend without the proxy.
 
-## Temporary frontend sign-in
+Scripts:
 
-Login currently uses an isolated frontend-only session. It is not real
-authentication and must be replaced when the Java Core login API is ready.
-
-- Username: `qa.demo`
-- Email: `qa.demo@defectflow.local`
-- Password: `Demo123!`
-
-## Scripts
-
-- `npm run dev` — local development server (port 5173)
-- `npm run build` — production build
+- `npm run dev` — local development (port 5173)
+- `npm run build` — production build (`tsc -b && vite build`)
 - `npm run preview` — preview the production build
+- `npm run lint` — oxlint
+
+The backend must be running for login and data. Create an account on `/register`, or use the bootstrap ADMIN from `backend/.env.local` (`APP_ADMIN_*`). Do not commit secrets.
+
+## Screens
+
+API-backed: Dashboard, Projects (via dashboard; `/projects` redirects), Bugs and comments/history, Test Cases and steps, Test Suites, Test Runs and execution, Releases (quality overview and quality gates), Reports, Users (ADMIN), Invitations.
+
+There is no temporary in-memory data path for those MVP screens.

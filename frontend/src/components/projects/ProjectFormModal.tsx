@@ -16,12 +16,19 @@ import { TextAreaField } from '../ui/TextAreaField'
 import { TextField } from '../ui/TextField'
 import './ProjectFormModal.css'
 
+type OwnerOption = {
+  value: string
+  label: string
+}
+
 type ProjectFormModalProps = {
   isOpen: boolean
   title: string
   project: Project | null
   isSubmitting: boolean
   submitError?: string | null
+  showOwnerField?: boolean
+  ownerOptions?: OwnerOption[]
   onClose: () => void
   onSubmit: (draft: ProjectDraft) => Promise<void>
 }
@@ -38,12 +45,15 @@ export function ProjectFormModal({
   project,
   isSubmitting,
   submitError,
+  showOwnerField = false,
+  ownerOptions = [],
   onClose,
   onSubmit,
 }: ProjectFormModalProps) {
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [status, setStatus] = useState<ProjectStatus>('ACTIVE')
+  const [ownerId, setOwnerId] = useState('')
   const [errors, setErrors] = useState<FormErrors>({})
 
   useEffect(() => {
@@ -53,6 +63,7 @@ export function ProjectFormModal({
     setName(project?.name ?? '')
     setDescription(project?.description ?? '')
     setStatus(project?.status ?? 'ACTIVE')
+    setOwnerId(project?.ownerId != null ? String(project.ownerId) : '')
     setErrors({})
   }, [isOpen, project])
 
@@ -68,6 +79,7 @@ export function ProjectFormModal({
       name: name.trim(),
       description: description.trim(),
       status,
+      ownerId: showOwnerField && ownerId ? Number(ownerId) : undefined,
     })
   }
 
@@ -112,6 +124,20 @@ export function ProjectFormModal({
             }
           }}
         />
+        {showOwnerField ? (
+          <SelectField
+            id="project-owner"
+            label="Project owner"
+            value={ownerId}
+            disabled={isSubmitting}
+            data-testid="project-owner-input"
+            options={[
+              { value: '', label: 'Unassigned' },
+              ...ownerOptions,
+            ]}
+            onChange={(event) => setOwnerId(event.target.value)}
+          />
+        ) : null}
         <div className="ui-modal-actions">
           <Button variant="ghost" disabled={isSubmitting} onClick={onClose}>
             Cancel

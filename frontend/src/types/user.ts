@@ -26,14 +26,7 @@ export type User = {
   role: UserRole
   status: UserStatus
   createdAt: string
-}
-
-export type UserFormData = {
-  username: string
-  fullName: string
-  email: string
-  role: UserRole
-  status: UserStatus
+  updatedAt?: string
 }
 
 export const USER_USERNAME_MAX_LENGTH = 40

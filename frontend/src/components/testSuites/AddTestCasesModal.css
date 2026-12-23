@@ -5,6 +5,12 @@
   line-height: 1.5;
 }
 
+.add-cases__error {
+  margin: 0 0 0.85rem;
+  color: var(--color-danger, #b42318);
+  font-size: 0.88rem;
+}
+
 .add-cases__empty {
   margin: 0.85rem 0;
   padding: 0.85rem 0.95rem;

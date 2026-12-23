@@ -9,34 +9,36 @@ import './AddTestCasesModal.css'
 type AddTestCasesModalProps = {
   isOpen: boolean
   projectName: string
-  includedIds: string[]
+  includedDatabaseIds: number[]
   candidates: TestCase[]
   isSubmitting: boolean
+  submitError?: string | null
   onClose: () => void
-  onAdd: (testCaseIds: string[]) => Promise<void>
+  onAdd: (testCaseDatabaseIds: number[]) => Promise<void>
 }
 
 export function AddTestCasesModal({
   isOpen,
   projectName,
-  includedIds,
+  includedDatabaseIds,
   candidates,
   isSubmitting,
+  submitError,
   onClose,
   onAdd,
 }: AddTestCasesModalProps) {
   const [search, setSearch] = useState('')
-  const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const [selectedDatabaseIds, setSelectedDatabaseIds] = useState<number[]>([])
 
   useEffect(() => {
     if (!isOpen) {
       return
     }
     setSearch('')
-    setSelectedIds([])
+    setSelectedDatabaseIds([])
   }, [isOpen])
 
-  const included = useMemo(() => new Set(includedIds), [includedIds])
+  const included = useMemo(() => new Set(includedDatabaseIds), [includedDatabaseIds])
 
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase()
@@ -48,14 +50,18 @@ export function AddTestCasesModal({
     })
   }, [candidates, search])
 
-  const availableToAdd = filtered.filter((item) => !included.has(item.id))
-  const alreadyIncluded = filtered.filter((item) => included.has(item.id))
+  const availableToAdd = filtered.filter(
+    (item) => item.databaseId != null && !included.has(item.databaseId),
+  )
+  const alreadyIncluded = filtered.filter(
+    (item) => item.databaseId != null && included.has(item.databaseId),
+  )
 
   async function handleAdd() {
-    if (selectedIds.length === 0) {
+    if (selectedDatabaseIds.length === 0) {
       return
     }
-    await onAdd(selectedIds)
+    await onAdd(selectedDatabaseIds)
   }
 
   return (
@@ -66,6 +72,7 @@ export function AddTestCasesModal({
       testId="add-test-cases-modal"
       size="wide"
     >
+      {submitError ? <p className="add-cases__error" role="alert">{submitError}</p> : null}
       <p className="add-cases__hint">
         Only test cases from <strong>{projectName}</strong> can be added. Cases already in the suite are
         listed but cannot be selected again.
@@ -96,7 +103,11 @@ export function AddTestCasesModal({
       {availableToAdd.length > 0 ? (
         <ul className="add-cases__list" data-testid="add-cases-available">
           {availableToAdd.map((item) => {
-            const checked = selectedIds.includes(item.id)
+            const databaseId = item.databaseId
+            if (databaseId == null) {
+              return null
+            }
+            const checked = selectedDatabaseIds.includes(databaseId)
             return (
               <li key={item.id}>
                 <label className="add-cases__option">
@@ -105,8 +116,10 @@ export function AddTestCasesModal({
                     checked={checked}
                     data-testid={`add-case-${item.id}`}
                     onChange={() => {
-                      setSelectedIds((current) =>
-                        checked ? current.filter((id) => id !== item.id) : [...current, item.id],
+                      setSelectedDatabaseIds((current) =>
+                        checked
+                          ? current.filter((id) => id !== databaseId)
+                          : [...current, databaseId],
                       )
                     }}
                   />
@@ -146,7 +159,7 @@ export function AddTestCasesModal({
         </Button>
         <Button
           type="button"
-          disabled={selectedIds.length === 0}
+          disabled={selectedDatabaseIds.length === 0}
           loading={isSubmitting}
           loadingLabel="Adding…"
           data-testid="confirm-add-test-cases"

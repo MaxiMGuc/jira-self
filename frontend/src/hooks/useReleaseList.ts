@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { listProjects } from '../services/projectService'
-import { listReleases } from '../services/releaseService'
+import { listProjects, readProjectApiError } from '../services/projectService'
+import { useProjectQueryParam } from './useProjectQueryParam'
+import { listReleases, readReleaseApiError } from '../services/releaseService'
 import type { Project } from '../types/project'
 import type { ReleaseStatus } from '../types/release'
 import type { SortDirection } from '../utils/projectDisplay'
@@ -14,7 +15,7 @@ export function useReleaseList() {
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [search, setSearch] = useState('')
-  const [projectId, setProjectId] = useState('ALL')
+  const [projectId, setProjectId] = useProjectQueryParam()
   const [status, setStatus] = useState<'ALL' | ReleaseStatus>('ALL')
   const [sortKey, setSortKey] = useState<ReleaseSortKey>('createdAt')
   const [sortDirection, setSortDirection] = useState<SortDirection>('desc')
@@ -24,20 +25,28 @@ export function useReleaseList() {
     setIsLoading(true)
     setError(null)
     try {
-      const [nextReleases, nextProjects] = await Promise.all([listReleases(), listProjects()])
+      const nextProjects = await listProjects()
+      const selectedProject = nextProjects.find((project) => project.id === projectId)
+      const nextReleases = await listReleases(
+        projectId !== 'ALL' && selectedProject ? selectedProject.id : undefined,
+      )
       setProjects(nextProjects)
       setReleases(
         nextReleases.map((release) => ({
           ...release,
-          projectName: nextProjects.find((project) => project.id === release.projectId)?.name ?? 'Unknown project',
+          projectName: release.projectName
+            ?? nextProjects.find((project) => project.id === release.projectId)?.name
+            ?? 'Unknown project',
         })),
       )
-    } catch {
-      setError('Unable to load releases.')
+    } catch (loadError) {
+      setReleases([])
+      setProjects([])
+      setError(readCombinedLoadError(loadError))
     } finally {
       setIsLoading(false)
     }
-  }, [])
+  }, [projectId])
 
   useEffect(() => {
     void reload()
@@ -53,7 +62,11 @@ export function useReleaseList() {
       return
     }
     setSortKey(nextKey)
-    setSortDirection(nextKey === 'name' || nextKey === 'project' || nextKey === 'status' ? 'asc' : 'desc')
+    setSortDirection(
+      nextKey === 'name' || nextKey === 'version' || nextKey === 'project' || nextKey === 'status'
+        ? 'asc'
+        : 'desc',
+    )
   }
 
   function resetFilters() {
@@ -68,12 +81,12 @@ export function useReleaseList() {
       const matchesSearch =
         query.length === 0 ||
         release.name.toLowerCase().includes(query) ||
+        release.version.toLowerCase().includes(query) ||
         release.id.toLowerCase().includes(query)
-      const matchesProject = projectId === 'ALL' || release.projectId === projectId
       const matchesStatus = status === 'ALL' || release.status === status
-      return matchesSearch && matchesProject && matchesStatus
+      return matchesSearch && matchesStatus
     })
-  }, [projectId, releases, search, status])
+  }, [releases, search, status])
 
   const sortedReleases = useMemo(() => {
     return [...filteredReleases].sort((left, right) =>
@@ -110,4 +123,16 @@ export function useReleaseList() {
     setPage,
     reload,
   }
+}
+
+function readCombinedLoadError(error: unknown): string {
+  const releaseMessage = readReleaseApiError(error)
+  if (releaseMessage !== 'Unable to complete the release request.') {
+    return releaseMessage
+  }
+  const projectMessage = readProjectApiError(error)
+  if (projectMessage !== 'Unable to complete the project request.') {
+    return projectMessage
+  }
+  return releaseMessage
 }

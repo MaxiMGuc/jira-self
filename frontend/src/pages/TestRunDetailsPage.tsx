@@ -1,58 +1,38 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
+import { useAuth } from '../auth/AuthContext'
 import { TestResultStatusBadge, TestRunStatusBadge } from '../components/testRuns/TestRunBadges'
 import { Alert } from '../components/ui/Alert'
 import { Button } from '../components/ui/Button'
-import { SelectField } from '../components/ui/SelectField'
-import { TextAreaField } from '../components/ui/TextAreaField'
 import { usePageTitle } from '../hooks/usePageTitle'
-import { listBugs } from '../services/bugService'
 import { listProjects } from '../services/projectService'
-import {
-  completeTestRun,
-  getTestRunById,
-  startTestRun,
-  updateTestRunResults,
-} from '../services/testRunService'
-import { listTestCases } from '../services/testCaseService'
-import { getTestSuiteById } from '../services/testSuiteService'
-import type { Bug } from '../types/bug'
+import { cancelTestRun, completeTestRun, getTestRunById, readRunApiError } from '../services/testRunService'
 import type { Project } from '../types/project'
-import type { TestCase } from '../types/testCase'
-import {
-  TEST_RESULT_STATUSES,
-  TEST_RUN_COMMENT_MAX_LENGTH,
-  type TestResultStatus,
-  type TestRun,
-  type TestRunResult,
-} from '../types/testRun'
-import type { TestSuite } from '../types/testSuite'
+import type { TestRun } from '../types/testRun'
 import { formatIsoDateTime } from '../utils/bugDisplay'
 import {
   bugDetailsPath,
   projectDetailsPath,
+  releaseDetailsPath,
   ROUTE_PATHS,
-  testCaseDetailsPath,
+  testResultExecutionPath,
   testSuiteDetailsPath,
 } from '../utils/routes'
+import { canCancelRuns, canCompleteRuns, canExecuteTests } from '../utils/testExecutionAccess'
 import { calculateTestRunCounts, formatPassRate } from '../utils/testRunCounts'
-import { formatTestResultStatus } from '../utils/testRunDisplay'
-import { canStartTestRun, canUpdateTestRunResults, getCompleteRunBlockReason } from '../utils/testRunLifecycle'
+import { getCompleteRunBlockReason } from '../utils/testRunLifecycle'
 import './TestRunDetailsPage.css'
 
 export function TestRunDetailsPage() {
   const { id } = useParams()
+  const { user } = useAuth()
   const [run, setRun] = useState<TestRun | null>(null)
   const [project, setProject] = useState<Project | null>(null)
-  const [suite, setSuite] = useState<TestSuite | null>(null)
-  const [testCases, setTestCases] = useState<TestCase[]>([])
-  const [bugs, setBugs] = useState<Bug[]>([])
-  const [draft, setDraft] = useState<TestRunResult[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [notFound, setNotFound] = useState(false)
-  const [isStarting, setIsStarting] = useState(false)
-  const [isSaving, setIsSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   const [isCompleting, setIsCompleting] = useState(false)
+  const [isCancelling, setIsCancelling] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
 
   usePageTitle(run?.id ?? 'Test Run')
@@ -64,75 +44,34 @@ export function TestRunDetailsPage() {
       return
     }
     setIsLoading(true)
-    const [nextRun, nextProjects, nextCases, nextBugs] = await Promise.all([
-      getTestRunById(id),
-      listProjects(),
-      listTestCases(),
-      listBugs(),
-    ])
-    if (!nextRun) {
-      setRun(null)
-      setNotFound(true)
+    setError(null)
+    try {
+      const [nextRun, nextProjects] = await Promise.all([getTestRunById(id), listProjects()])
+      if (!nextRun) {
+        setRun(null)
+        setNotFound(true)
+        return
+      }
+      setRun(nextRun)
+      setProject(nextProjects.find((item) => item.id === nextRun.projectId) ?? null)
+      setNotFound(false)
+    } catch (loadError) {
+      setError(readRunApiError(loadError))
+    } finally {
       setIsLoading(false)
-      return
     }
-    const nextSuite = await getTestSuiteById(nextRun.testSuiteId)
-    setRun(nextRun)
-    setDraft(nextRun.results.map((item) => ({ ...item })))
-    setProject(nextProjects.find((item) => item.id === nextRun.projectId) ?? null)
-    setSuite(nextSuite)
-    setTestCases(nextCases)
-    setBugs(nextBugs)
-    setNotFound(false)
-    setIsLoading(false)
   }, [id])
 
   useEffect(() => {
     void load()
   }, [load])
 
-  const counts = useMemo(() => calculateTestRunCounts(draft), [draft])
-  const completeBlock = run ? getCompleteRunBlockReason(run.status, draft) : null
-  const canEditResults = run ? canUpdateTestRunResults(run.status) : false
-
-  function updateResult(testCaseId: string, patch: Partial<TestRunResult>) {
-    setDraft((current) =>
-      current.map((item) => (item.testCaseId === testCaseId ? { ...item, ...patch } : item)),
-    )
-    setActionError(null)
-  }
-
-  async function handleStart() {
-    if (!run) {
-      return
-    }
-    setIsStarting(true)
-    setActionError(null)
-    try {
-      await startTestRun(run.id)
-      await load()
-    } catch (error) {
-      setActionError(error instanceof Error ? error.message : 'Unable to start the run.')
-    } finally {
-      setIsStarting(false)
-    }
-  }
-
-  async function handleSave() {
-    if (!run) {
-      return
-    }
-    setIsSaving(true)
-    setActionError(null)
-    try {
-      await updateTestRunResults(run.id, draft)
-      await load()
-    } catch (error) {
-      setActionError(error instanceof Error ? error.message : 'Unable to save results.')
-    } finally {
-      setIsSaving(false)
-    }
-  }
+  const counts = useMemo(() => calculateTestRunCounts(run?.results ?? []), [run])
+  const completeBlock = run ? getCompleteRunBlockReason(run.status, run.results) : null
+  const canExecute = canExecuteTests(user?.role) && run?.status === 'IN_PROGRESS'
+  const showComplete = canCompleteRuns(user?.role) && run?.status === 'IN_PROGRESS'
+  const showCancel = canCancelRuns(user?.role, project?.ownerId, user?.id) && run?.status === 'IN_PROGRESS'
+  const completedCases = counts.passed + counts.failed + counts.blocked + counts.skipped
 
   async function handleComplete() {
     if (!run) {
@@ -145,12 +84,28 @@ export function TestRunDetailsPage() {
     setIsCompleting(true)
     setActionError(null)
     try {
-      await completeTestRun(run.id, draft)
+      await completeTestRun(run.id)
       await load()
-    } catch (error) {
-      setActionError(error instanceof Error ? error.message : 'Unable to complete the run.')
+    } catch (completeError) {
+      setActionError(readRunApiError(completeError))
     } finally {
       setIsCompleting(false)
+    }
+  }
+
+  async function handleCancel() {
+    if (!run) {
+      return
+    }
+    setIsCancelling(true)
+    setActionError(null)
+    try {
+      await cancelTestRun(run.id)
+      await load()
+    } catch (cancelError) {
+      setActionError(readRunApiError(cancelError))
+    } finally {
+      setIsCancelling(false)
     }
   }
 
@@ -158,30 +113,27 @@ export function TestRunDetailsPage() {
     return <p className="tr-details__state">Loading test run…</p>
   }
 
+  if (error) {
+    return (
+      <section>
+        <h1 className="tr-details__title">Unable to load test run</h1>
+        <Alert>{error}</Alert>
+        <Link to={ROUTE_PATHS.testRuns}>Back to test runs</Link>
+      </section>
+    )
+  }
+
   if (notFound || !run) {
     return (
       <section data-testid="test-run-not-found">
         <h1 className="tr-details__title">Test run not found</h1>
-        <p className="tr-details__state">This test run does not exist in the temporary store.</p>
+        <p className="tr-details__state">This test run does not exist in PostgreSQL.</p>
         <p>
           <Link to={ROUTE_PATHS.testRuns}>Back to test runs</Link>
         </p>
       </section>
     )
   }
-
-  const rows = run.testCaseIds.map((testCaseId) => {
-    const testCase = testCases.find((item) => item.id === testCaseId) ?? null
-    const result = draft.find((item) => item.testCaseId === testCaseId) ?? {
-      testCaseId,
-      status: 'NOT_RUN' as const,
-      comment: '',
-    }
-    const relatedBug = testCase?.relatedBugId
-      ? bugs.find((bug) => bug.id === testCase.relatedBugId) ?? null
-      : null
-    return { testCaseId, testCase, result, relatedBug }
-  })
 
   return (
     <section className="tr-details" data-testid="test-run-details">
@@ -197,39 +149,34 @@ export function TestRunDetailsPage() {
           <TestRunStatusBadge status={run.status} />
         </div>
         <div className="tr-details__actions">
-          {canStartTestRun(run.status) ? (
-            <Button data-testid="start-test-run" loading={isStarting} loadingLabel="Starting…" onClick={() => void handleStart()}>
-              Start Run
+          {showComplete ? (
+            <Button
+              data-testid="complete-test-run"
+              loading={isCompleting}
+              loadingLabel="Completing…"
+              onClick={() => void handleComplete()}
+            >
+              Complete Run
             </Button>
           ) : null}
-          {canEditResults ? (
-            <>
-              <Button
-                variant="ghost"
-                data-testid="save-test-run-results"
-                loading={isSaving}
-                loadingLabel="Saving…"
-                onClick={() => void handleSave()}
-              >
-                Save results
-              </Button>
-              <Button
-                data-testid="complete-test-run"
-                loading={isCompleting}
-                loadingLabel="Completing…"
-                onClick={() => void handleComplete()}
-              >
-                Complete Run
-              </Button>
-            </>
+          {showCancel ? (
+            <Button
+              variant="danger"
+              data-testid="cancel-test-run"
+              loading={isCancelling}
+              loadingLabel="Cancelling…"
+              onClick={() => void handleCancel()}
+            >
+              Cancel Run
+            </Button>
           ) : null}
         </div>
       </header>
       {run.status === 'COMPLETED' ? (
-        <p className="tr-details__hint">Results are locked because this run is completed.</p>
+        <p className="tr-details__hint">This run is completed. Results are read-only.</p>
       ) : null}
-      {run.status === 'NOT_STARTED' ? (
-        <p className="tr-details__hint">Start the run to record Passed, Failed, or Blocked results.</p>
+      {run.status === 'CANCELLED' ? (
+        <p className="tr-details__hint">This run is cancelled. Results cannot be changed.</p>
       ) : null}
       {actionError ? <Alert testId="test-run-details-error">{actionError}</Alert> : null}
 
@@ -242,21 +189,36 @@ export function TestRunDetailsPage() {
                 {project.name}
               </Link>
             ) : (
-              <span data-testid="test-run-missing-project">Unknown project</span>
+              <span>{run.projectName ?? run.projectId}</span>
             )}
           </dd>
         </div>
         <div>
           <dt>Test suite</dt>
           <dd>
-            {suite ? (
-              <Link to={testSuiteDetailsPath(suite.id)} data-testid="test-run-suite-link">
-                {suite.id} — {suite.name}
+            <Link to={testSuiteDetailsPath(run.testSuiteId)} data-testid="test-run-suite-link">
+              {run.testSuiteId}
+              {run.suiteName ? ` — ${run.suiteName}` : ''}
+            </Link>
+          </dd>
+        </div>
+        <div>
+          <dt>Release</dt>
+          <dd>
+            {run.releaseCode ? (
+              <Link to={releaseDetailsPath(run.releaseCode)} data-testid="test-run-release-link">
+                {run.releaseCode}
+                {run.releaseVersion ? ` — ${run.releaseVersion}` : ''}
+                {run.releaseName ? ` (${run.releaseName})` : ''}
               </Link>
             ) : (
-              <span data-testid="test-run-missing-suite">Unknown suite</span>
+              <span data-testid="test-run-no-release">Not linked to a release</span>
             )}
           </dd>
+        </div>
+        <div>
+          <dt>Created by</dt>
+          <dd>{run.createdByName ?? '—'}</dd>
         </div>
         <div>
           <dt>Created</dt>
@@ -274,19 +236,27 @@ export function TestRunDetailsPage() {
 
       <section className="tr-summary" data-testid="test-run-summary">
         <h2>Summary</h2>
+        <p className="tr-details__hint" data-testid="run-progress-copy">
+          {completedCases} of {counts.total} test cases completed.
+        </p>
         <div className="tr-summary__grid">
           <SummaryStat label="Total" value={counts.total} testId="run-total" />
           <SummaryStat label="Passed" value={counts.passed} tone="passed" testId="run-passed" />
           <SummaryStat label="Failed" value={counts.failed} tone="failed" testId="run-failed" />
           <SummaryStat label="Blocked" value={counts.blocked} tone="blocked" testId="run-blocked" />
+          <SummaryStat label="Skipped" value={counts.skipped} testId="run-skipped" />
           <SummaryStat label="Not run" value={counts.notRun} testId="run-not-run" />
           <SummaryStat label="Pass rate" value={formatPassRate(counts.passRate)} testId="run-pass-rate" />
         </div>
+        <p className="tr-details__hint">
+          Pass rate is PASS ÷ (PASS + FAIL + BLOCKED + SKIPPED). Not run and in-progress results are excluded.
+        </p>
         <div className="tr-progress" aria-label="Run progress">
           <ProgressSegment count={counts.passed} total={counts.total} tone="passed" />
           <ProgressSegment count={counts.failed} total={counts.total} tone="failed" />
           <ProgressSegment count={counts.blocked} total={counts.total} tone="blocked" />
-          <ProgressSegment count={counts.notRun} total={counts.total} tone="not-run" />
+          <ProgressSegment count={counts.skipped} total={counts.total} tone="skipped" />
+          <ProgressSegment count={counts.notRun + counts.inProgress} total={counts.total} tone="not-run" />
         </div>
         {completeBlock && run.status === 'IN_PROGRESS' ? (
           <p className="tr-details__hint" data-testid="complete-run-hint">
@@ -298,80 +268,44 @@ export function TestRunDetailsPage() {
       <section className="tr-details__section">
         <h2>Test cases in this run</h2>
         <p className="tr-details__hint">
-          Results are recorded here. Open a test case to read its steps. Changing a result does not change the
-          catalog case.
+          Titles, preconditions, expected results, and steps are snapshots taken when the run was created.
         </p>
-        {rows.length === 0 ? (
+        {run.results.length === 0 ? (
           <p className="tr-details__state" data-testid="test-run-empty-cases">
             This run has no test cases.
           </p>
         ) : (
           <ul className="tr-exec" data-testid="test-run-execution-list">
-            {rows.map(({ testCaseId, testCase, result, relatedBug }) => (
-              <li key={testCaseId} className="tr-exec__item" data-testid={`run-case-${testCaseId}`}>
+            {run.results.map((result) => (
+              <li key={result.id} className="tr-exec__item" data-testid={`run-case-${result.testCaseId}`}>
                 <div className="tr-exec__head">
                   <div>
-                    {testCase ? (
-                      <>
-                        <Link to={testCaseDetailsPath(testCase.id)}>{testCase.id}</Link>
-                        <p className="tr-exec__title">
-                          <Link to={testCaseDetailsPath(testCase.id)}>{testCase.title}</Link>
-                        </p>
-                      </>
-                    ) : (
-                      <p className="tr-details__hint">
-                        {testCaseId} is no longer in the temporary test case store.
-                      </p>
-                    )}
-                    {testCase?.relatedBugId ? (
+                    <p className="tr-exec__code">{result.testCaseId}</p>
+                    <p className="tr-exec__title">{result.caseTitle}</p>
+                    {result.preconditions ? (
+                      <p className="tr-exec__comment">Preconditions: {result.preconditions}</p>
+                    ) : null}
+                    {result.expectedResult ? (
+                      <p className="tr-exec__comment">Expected: {result.expectedResult}</p>
+                    ) : null}
+                    <p className="tr-exec__comment">
+                      {result.stepCount} step{result.stepCount === 1 ? '' : 's'}
+                    </p>
+                    {result.bugCode ? (
                       <p className="tr-exec__bug">
-                        Related bug:{' '}
-                        {relatedBug ? (
-                          <Link to={bugDetailsPath(relatedBug.id)}>{relatedBug.id}</Link>
-                        ) : (
-                          <span>{testCase.relatedBugId}</span>
-                        )}
+                        Linked bug: <Link to={bugDetailsPath(result.bugCode)}>{result.bugCode}</Link>
                       </p>
                     ) : null}
                   </div>
                   <TestResultStatusBadge status={result.status} />
                 </div>
-                {canEditResults ? (
-                  <>
-                    <SelectField
-                      id={`result-${testCaseId}`}
-                      label="Result"
-                      value={result.status}
-                      data-testid={`result-select-${testCaseId}`}
-                      options={TEST_RESULT_STATUSES.map((status) => ({
-                        value: status,
-                        label: formatTestResultStatus(status),
-                      }))}
-                      onChange={(event) =>
-                        updateResult(testCaseId, {
-                          status: event.target.value as TestResultStatus,
-                          comment:
-                            event.target.value === 'FAILED' || event.target.value === 'BLOCKED'
-                              ? result.comment
-                              : '',
-                        })
-                      }
-                    />
-                    {result.status === 'FAILED' || result.status === 'BLOCKED' ? (
-                      <TextAreaField
-                        id={`comment-${testCaseId}`}
-                        label="Comment (optional)"
-                        rows={2}
-                        maxLength={TEST_RUN_COMMENT_MAX_LENGTH}
-                        value={result.comment}
-                        data-testid={`result-comment-${testCaseId}`}
-                        onChange={(event) => updateResult(testCaseId, { comment: event.target.value })}
-                      />
-                    ) : null}
-                  </>
-                ) : result.comment ? (
-                  <p className="tr-exec__comment">{result.comment}</p>
-                ) : null}
+                <Link
+                  className="tr-table__open"
+                  to={testResultExecutionPath(run.id, result.id)}
+                  data-testid={`execute-result-${result.id}`}
+                >
+                  {canExecute ? 'Execute' : 'Open execution'}
+                </Link>
               </li>
             ))}
           </ul>
@@ -407,7 +341,7 @@ function ProgressSegment({
 }: {
   count: number
   total: number
-  tone: 'passed' | 'failed' | 'blocked' | 'not-run'
+  tone: 'passed' | 'failed' | 'blocked' | 'skipped' | 'not-run'
 }) {
   if (total === 0 || count === 0) {
     return null

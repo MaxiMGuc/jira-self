@@ -1,122 +1,239 @@
-import { getTemporaryTestCaseById } from '../data/temporaryTestCaseStore'
-import {
-  completeTemporaryTestRun,
-  createTemporaryTestRun,
-  deleteTemporaryTestRun,
-  getTemporaryTestRunById,
-  listTemporaryTestRuns,
-  startTemporaryTestRun,
-  updateTemporaryTestRunResults,
-} from '../data/temporaryTestRunStore'
-import { getTemporaryTestSuiteById } from '../data/temporaryTestSuiteStore'
-import type { TestRun, TestRunFormData, TestRunResult } from '../types/testRun'
-import { getCompleteRunBlockReason } from '../utils/testRunLifecycle'
+import axios from 'axios'
+import type { BugDraft } from '../types/bug'
+import type { TestResultStatus, TestRun, TestRunFormData, TestRunResult, TestStepResult } from '../types/testRun'
+import { isTestResultStatus, isTestRunStatus } from '../utils/testRunDisplay'
+import { apiClient } from './apiClient'
 
-/**
- * Test Runs application service.
- *
- * Currently uses an isolated in-memory store. Replace function bodies with
- * `apiClient` calls when the Java Core run endpoints exist.
- *
- * Possible future contract (not implemented, not assumed final):
- * GET    /test-runs
- * GET    /test-runs/{id}
- * POST   /test-runs
- * PUT    /test-runs/{id}
- * DELETE /test-runs/{id}
- *
- * Execution endpoints may be added later.
- */
-const TEMPORARY_LATENCY_MS = 200
-
-export async function listTestRuns(): Promise<TestRun[]> {
-  await wait(TEMPORARY_LATENCY_MS)
-  return listTemporaryTestRuns()
+type StepApi = {
+  id: number
+  stepNumber: number
+  action: string
+  expectedResult: string
+  status: string
+  actualResult: string
+  comment: string
+  executedByName: string | null
+  executedAt: string | null
 }
 
-export async function getTestRunById(id: string): Promise<TestRun | null> {
-  await wait(TEMPORARY_LATENCY_MS)
-  return getTemporaryTestRunById(id)
+type ResultApi = {
+  id: number
+  caseCode: string
+  caseTitle: string
+  preconditions: string
+  expectedResult: string
+  status: string
+  actualResult: string
+  comment: string
+  executedByName: string | null
+  executedAt: string | null
+  bugCode: string | null
+  stepCount: number
+  steps: StepApi[]
+}
+
+type RunApi = {
+  id: number
+  code: string
+  name: string
+  status: string
+  projectId: number
+  projectCode: string
+  projectName: string
+  suiteCode: string
+  suiteName: string
+  releaseCode: string | null
+  releaseVersion: string | null
+  releaseName: string | null
+  createdByName: string
+  createdAt: string
+  startedAt: string | null
+  completedAt: string | null
+  totalCount: number
+  passCount: number
+  failCount: number
+  blockedCount: number
+  skippedCount: number
+  notRunCount: number
+  inProgressCount: number
+  results: ResultApi[]
+}
+
+export async function listTestRuns(projectCode?: string, releaseCode?: string): Promise<TestRun[]> {
+  const response = await apiClient.get<RunApi[]>('/test-runs', {
+    params: {
+      ...(projectCode ? { projectCode } : {}),
+      ...(releaseCode ? { releaseCode } : {}),
+    },
+  })
+  return response.data.map(toRun)
+}
+
+export async function getTestRunById(code: string): Promise<TestRun | null> {
+  try {
+    const response = await apiClient.get<RunApi>(`/test-runs/${encodeURIComponent(code)}`)
+    return toRun(response.data)
+  } catch (error) {
+    if (axios.isAxiosError(error) && error.response?.status === 404) {
+      return null
+    }
+    throw error
+  }
 }
 
 export async function createTestRun(form: TestRunFormData): Promise<TestRun> {
-  await wait(TEMPORARY_LATENCY_MS)
-  const suite = getTemporaryTestSuiteById(form.testSuiteId)
-  if (!suite) {
-    throw new Error('Test suite was not found.')
-  }
-  if (suite.projectId !== form.projectId) {
-    throw new Error('The selected suite must belong to the selected project.')
-  }
-  const testCaseIds = suite.testCaseIds.filter((testCaseId) => Boolean(getTemporaryTestCaseById(testCaseId)))
-  if (testCaseIds.length === 0) {
-    throw new Error('This suite has no test cases. Add test cases to the suite before creating a run.')
-  }
-  return createTemporaryTestRun(form, testCaseIds)
-}
-
-export async function startTestRun(id: string): Promise<TestRun> {
-  await wait(TEMPORARY_LATENCY_MS)
-  const current = getTemporaryTestRunById(id)
-  if (!current) {
-    throw new Error('Test run was not found.')
-  }
-  if (current.status !== 'NOT_STARTED') {
-    throw new Error('Only a not-started run can be started.')
-  }
-  const updated = startTemporaryTestRun(id)
-  if (!updated) {
-    throw new Error('Test run was not found.')
-  }
-  return updated
-}
-
-export async function updateTestRunResults(id: string, results: TestRunResult[]): Promise<TestRun> {
-  await wait(TEMPORARY_LATENCY_MS)
-  const current = getTemporaryTestRunById(id)
-  if (!current) {
-    throw new Error('Test run was not found.')
-  }
-  if (current.status !== 'IN_PROGRESS') {
-    throw new Error('Results can only be updated while the run is in progress.')
-  }
-  const updated = updateTemporaryTestRunResults(id, results)
-  if (!updated) {
-    throw new Error('Test run was not found.')
-  }
-  return updated
-}
-
-export async function completeTestRun(id: string, results?: TestRunResult[]): Promise<TestRun> {
-  await wait(TEMPORARY_LATENCY_MS)
-  const current = getTemporaryTestRunById(id)
-  if (!current) {
-    throw new Error('Test run was not found.')
-  }
-  let working = current
-  if (results && current.status === 'IN_PROGRESS') {
-    working = updateTemporaryTestRunResults(id, results) ?? current
-  }
-  const blockReason = getCompleteRunBlockReason(working.status, working.results)
-  if (blockReason) {
-    throw new Error(blockReason)
-  }
-  const updated = completeTemporaryTestRun(id)
-  if (!updated) {
-    throw new Error('Test run was not found.')
-  }
-  return updated
-}
-
-export async function deleteTestRun(id: string): Promise<void> {
-  await wait(TEMPORARY_LATENCY_MS)
-  if (!deleteTemporaryTestRun(id)) {
-    throw new Error('Test run was not found.')
-  }
-}
-
-function wait(milliseconds: number): Promise<void> {
-  return new Promise((resolve) => {
-    window.setTimeout(resolve, milliseconds)
+  const response = await apiClient.post<RunApi>('/test-runs', {
+    name: form.name,
+    suiteCode: form.testSuiteId,
+    ...(form.releaseCode ? { releaseCode: form.releaseCode } : {}),
   })
+  return toRun(response.data)
+}
+
+export async function completeTestRun(code: string): Promise<TestRun> {
+  const response = await apiClient.patch<RunApi>(`/test-runs/${encodeURIComponent(code)}/status`, {
+    status: 'COMPLETED',
+  })
+  return toRun(response.data)
+}
+
+export async function cancelTestRun(code: string): Promise<TestRun> {
+  const response = await apiClient.patch<RunApi>(`/test-runs/${encodeURIComponent(code)}/status`, {
+    status: 'CANCELLED',
+  })
+  return toRun(response.data)
+}
+
+export async function getTestResult(runCode: string, resultId: number): Promise<TestRunResult> {
+  const response = await apiClient.get<ResultApi>(
+    `/test-runs/${encodeURIComponent(runCode)}/results/${resultId}`,
+  )
+  return toResult(response.data)
+}
+
+export async function updateTestResult(
+  runCode: string,
+  resultId: number,
+  status: TestResultStatus,
+  actualResult: string,
+  comment: string,
+): Promise<TestRunResult> {
+  const response = await apiClient.patch<ResultApi>(
+    `/test-runs/${encodeURIComponent(runCode)}/results/${resultId}`,
+    { status, actualResult, comment },
+  )
+  return toResult(response.data)
+}
+
+export async function updateTestStepResult(
+  runCode: string,
+  resultId: number,
+  stepId: number,
+  status: TestResultStatus,
+  actualResult: string,
+  comment: string,
+): Promise<TestRunResult> {
+  const response = await apiClient.patch<ResultApi>(
+    `/test-runs/${encodeURIComponent(runCode)}/results/${resultId}/steps/${stepId}`,
+    { status, actualResult, comment },
+  )
+  return toResult(response.data)
+}
+
+export async function createBugFromResult(runCode: string, resultId: number, draft: BugDraft): Promise<{ code: string }> {
+  const response = await apiClient.post<{ code: string }>(
+    `/test-runs/${encodeURIComponent(runCode)}/results/${resultId}/bug`,
+    {
+      title: draft.title,
+      description: draft.description,
+      priority: draft.priority,
+      severity: draft.severity,
+      environment: draft.environment,
+    },
+  )
+  return response.data
+}
+
+export function readRunApiError(error: unknown): string {
+  if (axios.isAxiosError(error)) {
+    const message = error.response?.data?.message
+    if (typeof message === 'string' && message.trim()) {
+      return message
+    }
+    if (!error.response) {
+      return 'Unable to reach the backend. Confirm that Spring Boot is running on port 8080.'
+    }
+  }
+  return 'Unable to complete the test run request.'
+}
+
+function toRun(row: RunApi): TestRun {
+  if (!isTestRunStatus(row.status)) {
+    throw new Error('The backend returned an unknown test run status.')
+  }
+  const results = (row.results ?? []).map(toResult)
+  return {
+    id: row.code,
+    databaseId: row.id,
+    name: row.name,
+    projectId: row.projectCode,
+    projectName: row.projectName,
+    testSuiteId: row.suiteCode,
+    suiteName: row.suiteName,
+    releaseCode: row.releaseCode,
+    releaseVersion: row.releaseVersion,
+    releaseName: row.releaseName,
+    createdByName: row.createdByName,
+    status: row.status,
+    testCaseIds: results.map((item) => item.testCaseId),
+    results,
+    totalCount: row.totalCount,
+    passCount: row.passCount,
+    failCount: row.failCount,
+    blockedCount: row.blockedCount,
+    skippedCount: row.skippedCount,
+    notRunCount: row.notRunCount,
+    inProgressCount: row.inProgressCount,
+    createdAt: row.createdAt,
+    startedAt: row.startedAt,
+    completedAt: row.completedAt,
+  }
+}
+
+function toResult(row: ResultApi): TestRunResult {
+  if (!isTestResultStatus(row.status)) {
+    throw new Error('The backend returned an unknown test result status.')
+  }
+  return {
+    id: row.id,
+    testCaseId: row.caseCode,
+    caseTitle: row.caseTitle,
+    preconditions: row.preconditions,
+    expectedResult: row.expectedResult,
+    status: row.status,
+    actualResult: row.actualResult,
+    comment: row.comment,
+    executedByName: row.executedByName,
+    executedAt: row.executedAt,
+    bugCode: row.bugCode,
+    stepCount: row.stepCount,
+    steps: (row.steps ?? []).map(toStep),
+  }
+}
+
+function toStep(row: StepApi): TestStepResult {
+  if (!isTestResultStatus(row.status)) {
+    throw new Error('The backend returned an unknown step result status.')
+  }
+  return {
+    id: row.id,
+    stepNumber: row.stepNumber,
+    action: row.action,
+    expectedResult: row.expectedResult,
+    status: row.status,
+    actualResult: row.actualResult,
+    comment: row.comment,
+    executedByName: row.executedByName,
+    executedAt: row.executedAt,
+  }
 }

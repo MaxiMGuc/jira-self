@@ -8,8 +8,12 @@ type PublicOnlyRouteProps = {
 }
 
 export function PublicOnlyRoute({ children }: PublicOnlyRouteProps) {
-  const { user } = useAuth()
+  const { user, isReady } = useAuth()
   const location = useLocation()
+
+  if (!isReady) {
+    return <p className="auth-loading">Checking session…</p>
+  }
 
   if (user) {
     return <Navigate to={getSafeRedirectPath(location.state)} replace />

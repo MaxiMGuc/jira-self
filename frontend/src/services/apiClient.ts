@@ -1,13 +1,6 @@
 import axios from 'axios'
 
-/**
- * Isolated HTTP client configuration.
- *
- * Resource-specific endpoints are intentionally not defined here.
- * Add feature services when the backend API contract exists.
- */
-export const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8080/api'
+export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? '/api'
 
 export const apiClient = axios.create({
   baseURL: API_BASE_URL,
@@ -15,4 +8,29 @@ export const apiClient = axios.create({
     'Content-Type': 'application/json',
   },
   timeout: 15000,
+  withCredentials: true,
 })
+
+apiClient.interceptors.request.use((config) => {
+  const token = readCookie('XSRF-TOKEN')
+  if (token) {
+    config.headers['X-XSRF-TOKEN'] = token
+  }
+  return config
+})
+
+export async function ensureCsrfCookie(): Promise<void> {
+  await apiClient.get('/auth/csrf')
+}
+
+function readCookie(name: string): string | null {
+  const prefix = `${encodeURIComponent(name)}=`
+  const parts = document.cookie.split(';')
+  for (const part of parts) {
+    const trimmed = part.trim()
+    if (trimmed.startsWith(prefix)) {
+      return decodeURIComponent(trimmed.slice(prefix.length))
+    }
+  }
+  return null
+}

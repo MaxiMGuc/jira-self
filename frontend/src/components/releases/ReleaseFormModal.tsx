@@ -3,6 +3,7 @@ import type { Project } from '../../types/project'
 import {
   RELEASE_DESCRIPTION_MAX_LENGTH,
   RELEASE_NAME_MAX_LENGTH,
+  RELEASE_VERSION_MAX_LENGTH,
   type Release,
   type ReleaseFormData,
 } from '../../types/release'
@@ -27,10 +28,11 @@ type ReleaseFormModalProps = {
 }
 
 type FormErrors = {
+  version?: string
   name?: string
   description?: string
   projectId?: string
-  releaseDate?: string
+  targetDate?: string
 }
 
 export function ReleaseFormModal({
@@ -43,35 +45,38 @@ export function ReleaseFormModal({
   onClose,
   onSubmit,
 }: ReleaseFormModalProps) {
+  const [version, setVersion] = useState('')
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [projectId, setProjectId] = useState('')
-  const [releaseDate, setReleaseDate] = useState('')
+  const [targetDate, setTargetDate] = useState('')
   const [errors, setErrors] = useState<FormErrors>({})
 
   useEffect(() => {
     if (!isOpen) {
       return
     }
+    setVersion(release?.version ?? '')
     setName(release?.name ?? '')
     setDescription(release?.description ?? '')
     setProjectId(release?.projectId ?? projects[0]?.id ?? '')
-    setReleaseDate(release?.releaseDate ?? '')
+    setTargetDate(release?.targetDate ?? '')
     setErrors({})
   }, [isOpen, projects, release])
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const nextErrors = validateReleaseForm(name, description, projectId, releaseDate)
+    const nextErrors = validateReleaseForm(version, name, description, projectId, targetDate, Boolean(release))
     setErrors(nextErrors)
     if (Object.keys(nextErrors).length > 0) {
       return
     }
     await onSubmit({
+      version: version.trim(),
       name: name.trim(),
       description: description.trim(),
       projectId,
-      releaseDate,
+      targetDate,
     })
   }
 
@@ -80,8 +85,17 @@ export function ReleaseFormModal({
       {submitError ? <Alert>{submitError}</Alert> : null}
       <form className="rel-form" onSubmit={handleSubmit} noValidate>
         <TextField
+          id="release-version"
+          label="Version"
+          value={version}
+          maxLength={RELEASE_VERSION_MAX_LENGTH}
+          error={errors.version}
+          data-testid="release-version"
+          onChange={(event) => setVersion(event.target.value)}
+        />
+        <TextField
           id="release-name"
-          label="Name / version"
+          label="Name"
           value={name}
           maxLength={RELEASE_NAME_MAX_LENGTH}
           error={errors.name}
@@ -104,22 +118,23 @@ export function ReleaseFormModal({
           value={projectId}
           error={errors.projectId}
           data-testid="release-project"
+          disabled={Boolean(release)}
           options={projects.map((project) => ({ value: project.id, label: project.name }))}
           onChange={(event) => setProjectId(event.target.value)}
         />
         <TextField
           id="release-date"
-          label="Release date"
+          label="Target date"
           type="date"
-          value={releaseDate}
-          error={errors.releaseDate}
+          value={targetDate}
+          error={errors.targetDate}
           data-testid="release-date"
-          onChange={(event) => setReleaseDate(event.target.value)}
+          onChange={(event) => setTargetDate(event.target.value)}
         />
         {release ? (
           <p className="rel-form__hint">Status is not edited here. Use the lifecycle actions on the details page.</p>
         ) : (
-          <p className="rel-form__hint">A new release starts as Planned.</p>
+          <p className="rel-form__hint">A new release starts as Planned. Version must be unique in the project.</p>
         )}
         <div className="ui-modal-actions">
           <Button variant="ghost" type="button" disabled={isSubmitting} onClick={onClose}>
@@ -135,29 +150,37 @@ export function ReleaseFormModal({
 }
 
 function validateReleaseForm(
+  version: string,
   name: string,
   description: string,
   projectId: string,
-  releaseDate: string,
+  targetDate: string,
+  isEdit: boolean,
 ): FormErrors {
   const errors: FormErrors = {}
+  const trimmedVersion = version.trim()
   const trimmedName = name.trim()
   const trimmedDescription = description.trim()
+  if (!trimmedVersion) {
+    errors.version = 'Version is required.'
+  } else if (trimmedVersion.length > RELEASE_VERSION_MAX_LENGTH) {
+    errors.version = `Version must be ${RELEASE_VERSION_MAX_LENGTH} characters or fewer.`
+  }
   if (!trimmedName) {
-    errors.name = 'Name / version is required.'
+    errors.name = 'Name is required.'
   } else if (trimmedName.length > RELEASE_NAME_MAX_LENGTH) {
-    errors.name = `Name / version must be ${RELEASE_NAME_MAX_LENGTH} characters or fewer.`
+    errors.name = `Name must be ${RELEASE_NAME_MAX_LENGTH} characters or fewer.`
   }
   if (trimmedDescription.length > RELEASE_DESCRIPTION_MAX_LENGTH) {
     errors.description = `Description must be ${RELEASE_DESCRIPTION_MAX_LENGTH} characters or fewer.`
   }
-  if (!projectId) {
+  if (!isEdit && !projectId) {
     errors.projectId = 'Select a project.'
   }
-  if (!releaseDate) {
-    errors.releaseDate = 'Release date is required.'
-  } else if (!isValidReleaseDate(releaseDate)) {
-    errors.releaseDate = 'Enter a valid date.'
+  if (!targetDate) {
+    errors.targetDate = 'Target date is required.'
+  } else if (!isValidReleaseDate(targetDate)) {
+    errors.targetDate = 'Enter a valid date.'
   }
   return errors
 }

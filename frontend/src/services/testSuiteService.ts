@@ -1,106 +1,102 @@
-import { getTemporaryTestCaseById, listTemporaryTestCases } from '../data/temporaryTestCaseStore'
-import {
-  addTemporarySuiteTestCases,
-  createTemporaryTestSuite,
-  deleteTemporaryTestSuite,
-  getTemporaryTestSuiteById,
-  listTemporaryTestSuites,
-  listTemporaryTestSuitesForTestCase,
-  removeTemporarySuiteTestCase,
-  updateTemporaryTestSuite,
-} from '../data/temporaryTestSuiteStore'
+import axios from 'axios'
 import type { TestSuite, TestSuiteFormData } from '../types/testSuite'
+import { apiClient } from './apiClient'
 
-/**
- * Test Suites application service.
- *
- * Currently uses an isolated in-memory store. Replace function bodies with
- * `apiClient` calls when the Java Core suite endpoints exist.
- *
- * Possible future contract (not implemented, not assumed final):
- * GET    /test-suites
- * GET    /test-suites/{id}
- * POST   /test-suites
- * PUT    /test-suites/{id}
- * DELETE /test-suites/{id}
- * POST   /test-suites/{id}/test-cases
- * DELETE /test-suites/{id}/test-cases/{testCaseId}
- */
-const TEMPORARY_LATENCY_MS = 200
-
-export async function listTestSuites(): Promise<TestSuite[]> {
-  await wait(TEMPORARY_LATENCY_MS)
-  return listTemporaryTestSuites()
+type SuiteApi = {
+  id: number
+  code: string
+  name: string
+  description: string
+  projectId: number
+  projectCode: string
+  projectName: string
+  createdByName: string
+  createdAt: string
+  updatedAt: string
+  testCaseIds: string[]
+  testCases: Array<{ id: number; code: string; title: string; position: number }>
 }
 
-export async function getTestSuiteById(id: string): Promise<TestSuite | null> {
-  await wait(TEMPORARY_LATENCY_MS)
-  return getTemporaryTestSuiteById(id)
-}
-
-export async function listTestSuitesForTestCase(testCaseId: string): Promise<TestSuite[]> {
-  await wait(TEMPORARY_LATENCY_MS)
-  return listTemporaryTestSuitesForTestCase(testCaseId)
-}
-
-export async function createTestSuite(form: TestSuiteFormData): Promise<TestSuite> {
-  await wait(TEMPORARY_LATENCY_MS)
-  return createTemporaryTestSuite(form)
-}
-
-export async function updateTestSuite(id: string, form: TestSuiteFormData): Promise<TestSuite> {
-  await wait(TEMPORARY_LATENCY_MS)
-  const allowedIds = listTemporaryTestCases()
-    .filter((item) => item.projectId === form.projectId)
-    .map((item) => item.id)
-  const updated = updateTemporaryTestSuite(id, form, allowedIds)
-  if (!updated) {
-    throw new Error('Test suite was not found.')
-  }
-  return updated
-}
-
-export async function deleteTestSuite(id: string): Promise<void> {
-  await wait(TEMPORARY_LATENCY_MS)
-  if (!deleteTemporaryTestSuite(id)) {
-    throw new Error('Test suite was not found.')
-  }
-}
-
-export async function addTestCasesToSuite(suiteId: string, testCaseIds: string[]): Promise<TestSuite> {
-  await wait(TEMPORARY_LATENCY_MS)
-  const suite = getTemporaryTestSuiteById(suiteId)
-  if (!suite) {
-    throw new Error('Test suite was not found.')
-  }
-  const uniqueIds = [...new Set(testCaseIds)]
-  for (const testCaseId of uniqueIds) {
-    const testCase = getTemporaryTestCaseById(testCaseId)
-    if (!testCase) {
-      throw new Error(`Test case ${testCaseId} was not found.`)
-    }
-    if (testCase.projectId !== suite.projectId) {
-      throw new Error('A test case from another project cannot be added to this suite.')
-    }
-  }
-  const updated = addTemporarySuiteTestCases(suiteId, uniqueIds)
-  if (!updated) {
-    throw new Error('Test suite was not found.')
-  }
-  return updated
-}
-
-export async function removeTestCaseFromSuite(suiteId: string, testCaseId: string): Promise<TestSuite> {
-  await wait(TEMPORARY_LATENCY_MS)
-  const updated = removeTemporarySuiteTestCase(suiteId, testCaseId)
-  if (!updated) {
-    throw new Error('Test suite was not found.')
-  }
-  return updated
-}
-
-function wait(milliseconds: number): Promise<void> {
-  return new Promise((resolve) => {
-    window.setTimeout(resolve, milliseconds)
+export async function listTestSuites(projectCode?: string): Promise<TestSuite[]> {
+  const response = await apiClient.get<SuiteApi[]>('/test-suites', {
+    params: projectCode ? { projectCode } : undefined,
   })
+  return response.data.map(toSuite)
+}
+
+export async function getTestSuiteById(code: string): Promise<TestSuite | null> {
+  try {
+    const response = await apiClient.get<SuiteApi>(`/test-suites/${encodeURIComponent(code)}`)
+    return toSuite(response.data)
+  } catch (error) {
+    if (axios.isAxiosError(error) && error.response?.status === 404) {
+      return null
+    }
+    throw error
+  }
+}
+
+export async function createTestSuite(
+  form: TestSuiteFormData,
+  projectDatabaseId: number,
+  testCaseDatabaseIds: number[] = [],
+): Promise<TestSuite> {
+  const response = await apiClient.post<SuiteApi>('/test-suites', {
+    name: form.name,
+    description: form.description,
+    projectId: projectDatabaseId,
+    testCaseIds: testCaseDatabaseIds,
+  })
+  return toSuite(response.data)
+}
+
+export async function updateTestSuite(
+  code: string,
+  form: TestSuiteFormData,
+  testCaseDatabaseIds?: number[],
+): Promise<TestSuite> {
+  const response = await apiClient.put<SuiteApi>(`/test-suites/${encodeURIComponent(code)}`, {
+    name: form.name,
+    description: form.description,
+    testCaseIds: testCaseDatabaseIds,
+  })
+  return toSuite(response.data)
+}
+
+export async function deleteTestSuite(code: string): Promise<void> {
+  await apiClient.delete(`/test-suites/${encodeURIComponent(code)}`)
+}
+
+export async function listTestSuitesForTestCase(code: string): Promise<TestSuite[]> {
+  const suites = await listTestSuites()
+  return suites.filter((suite) => suite.testCaseIds.includes(code))
+}
+
+export function readSuiteApiError(error: unknown): string {
+  if (axios.isAxiosError(error)) {
+    const message = error.response?.data?.message
+    if (typeof message === 'string' && message.trim()) {
+      return message
+    }
+    if (!error.response) {
+      return 'Unable to reach the backend. Confirm that Spring Boot is running on port 8080.'
+    }
+  }
+  return 'Unable to complete the test suite request.'
+}
+
+function toSuite(row: SuiteApi): TestSuite {
+  return {
+    id: row.code,
+    databaseId: row.id,
+    name: row.name,
+    description: row.description,
+    projectId: row.projectCode,
+    projectName: row.projectName,
+    createdByName: row.createdByName,
+    testCaseIds: row.testCaseIds ?? [],
+    testCases: row.testCases,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  }
 }

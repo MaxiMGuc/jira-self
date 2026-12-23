@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { listProjects } from '../services/projectService'
-import { listTestRuns } from '../services/testRunService'
+import { listReleases } from '../services/releaseService'
+import { useProjectQueryParam } from './useProjectQueryParam'
+import { listTestRuns, readRunApiError } from '../services/testRunService'
 import { listTestSuites } from '../services/testSuiteService'
 import type { Project } from '../types/project'
+import type { Release } from '../types/release'
 import type { TestRunStatus } from '../types/testRun'
 import type { TestSuite } from '../types/testSuite'
 import type { SortDirection } from '../utils/projectDisplay'
-import { calculateTestRunCounts } from '../utils/testRunCounts'
+import { countsFromRunTotals } from '../utils/testRunCounts'
 import { compareTestRuns, type NamedTestRun, type TestRunSortKey } from '../utils/testRunDisplay'
 
 export const TEST_RUNS_PAGE_SIZE = 8
@@ -15,10 +18,11 @@ export function useTestRunList() {
   const [runs, setRuns] = useState<NamedTestRun[]>([])
   const [projects, setProjects] = useState<Project[]>([])
   const [suites, setSuites] = useState<TestSuite[]>([])
+  const [releases, setReleases] = useState<Release[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [search, setSearch] = useState('')
-  const [projectId, setProjectId] = useState('ALL')
+  const [projectId, setProjectId] = useProjectQueryParam()
   const [status, setStatus] = useState<'ALL' | TestRunStatus>('ALL')
   const [sortKey, setSortKey] = useState<TestRunSortKey>('createdAt')
   const [sortDirection, setSortDirection] = useState<SortDirection>('desc')
@@ -28,23 +32,29 @@ export function useTestRunList() {
     setIsLoading(true)
     setError(null)
     try {
-      const [nextRuns, nextProjects, nextSuites] = await Promise.all([
+      const [nextRuns, nextProjects, nextSuites, nextReleases] = await Promise.all([
         listTestRuns(),
         listProjects(),
         listTestSuites(),
+        listReleases(),
       ])
       setProjects(nextProjects)
       setSuites(nextSuites)
+      setReleases(nextReleases)
       setRuns(
         nextRuns.map((run) => ({
           ...run,
           projectName: nextProjects.find((project) => project.id === run.projectId)?.name ?? 'Unknown project',
           suiteName: nextSuites.find((suite) => suite.id === run.testSuiteId)?.name ?? 'Unknown suite',
-          counts: calculateTestRunCounts(run.results),
+          counts: countsFromRunTotals(run),
         })),
       )
-    } catch {
-      setError('Unable to load test runs.')
+    } catch (error) {
+      setRuns([])
+      setProjects([])
+      setSuites([])
+      setReleases([])
+      setError(readRunApiError(error))
     } finally {
       setIsLoading(false)
     }
@@ -79,7 +89,9 @@ export function useTestRunList() {
       const matchesSearch =
         query.length === 0 ||
         run.name.toLowerCase().includes(query) ||
-        run.id.toLowerCase().includes(query)
+        run.id.toLowerCase().includes(query) ||
+        (run.releaseCode ?? '').toLowerCase().includes(query) ||
+        (run.releaseVersion ?? '').toLowerCase().includes(query)
       const matchesProject = projectId === 'ALL' || run.projectId === projectId
       const matchesStatus = status === 'ALL' || run.status === status
       return matchesSearch && matchesProject && matchesStatus
@@ -102,6 +114,7 @@ export function useTestRunList() {
     filteredCount: filteredRuns.length,
     projects,
     suites,
+    releases,
     isLoading,
     error,
     search,

@@ -10,3 +10,73 @@
   font-size: 0.82rem;
   line-height: 1.45;
 }
+
+.ts-form__cases {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.ts-form__cases-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  color: var(--color-text-muted);
+  font-size: 0.82rem;
+  font-weight: 650;
+}
+
+.ts-form__cases-list {
+  max-height: 15rem;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.ts-form__cases-list li + li {
+  border-top: 1px solid var(--color-border);
+}
+
+.ts-form__case-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.7rem;
+  padding: 0.7rem 0.8rem;
+  cursor: pointer;
+}
+
+.ts-form__case-option input {
+  margin-top: 0.2rem;
+}
+
+.ts-form__case-copy {
+  display: grid;
+  min-width: 0;
+  gap: 0.15rem;
+}
+
+.ts-form__case-copy strong,
+.ts-form__case-copy small {
+  font-size: 0.78rem;
+}
+
+.ts-form__case-copy small,
+.ts-form__cases-empty {
+  color: var(--color-text-muted);
+}
+
+.ts-form__cases-empty {
+  margin: 0;
+  padding: 0.8rem;
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius-md);
+  font-size: 0.84rem;
+}
+
+@media (max-width: 560px) {
+  .ts-form__cases-list {
+    max-height: 11rem;
+  }
+}

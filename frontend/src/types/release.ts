@@ -6,21 +6,29 @@ export type ReleaseTransitionAction = (typeof RELEASE_TRANSITION_ACTIONS)[number
 
 export type Release = {
   id: string
+  databaseId?: number
+  version: string
   name: string
   description: string
   projectId: string
+  projectName?: string
+  projectOwnerId?: number | null
   status: ReleaseStatus
-  releaseDate: string
+  targetDate: string
+  releasedAt: string | null
+  createdByName?: string
   createdAt: string
   updatedAt: string
 }
 
 export type ReleaseFormData = {
+  version: string
   name: string
   description: string
   projectId: string
-  releaseDate: string
+  targetDate: string
 }
 
 export const RELEASE_NAME_MAX_LENGTH = 80
+export const RELEASE_VERSION_MAX_LENGTH = 40
 export const RELEASE_DESCRIPTION_MAX_LENGTH = 1000

@@ -8,7 +8,7 @@
   white-space: nowrap;
 }
 
-.tr-badge--run-not_started {
+.tr-badge--run-cancelled {
   background: #f2f4f7;
   color: #475467;
 }
@@ -23,14 +23,22 @@
   color: #067647;
 }
 
+.tr-badge--result-pass,
 .tr-badge--result-passed {
   background: #ecfdf3;
   color: #067647;
 }
 
+.tr-badge--result-fail,
 .tr-badge--result-failed {
   background: #fef3f2;
   color: #b42318;
+}
+
+.tr-badge--result-skipped,
+.tr-badge--result-in_progress {
+  background: #eff4ff;
+  color: #3538cd;
 }
 
 .tr-badge--result-blocked {

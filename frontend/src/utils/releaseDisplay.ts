@@ -1,7 +1,7 @@
-import type { Release, ReleaseStatus } from '../types/release'
+import { RELEASE_STATUSES, type Release, type ReleaseStatus } from '../types/release'
 import type { SortDirection } from './projectDisplay'
 
-export type ReleaseSortKey = 'name' | 'project' | 'status' | 'releaseDate' | 'createdAt'
+export type ReleaseSortKey = 'name' | 'version' | 'project' | 'status' | 'targetDate' | 'createdAt'
 
 export type NamedRelease = Release & {
   projectName: string
@@ -12,6 +12,10 @@ const STATUS_ORDER: Record<ReleaseStatus, number> = {
   IN_PROGRESS: 1,
   RELEASED: 2,
   CANCELLED: 3,
+}
+
+export function isReleaseStatus(value: string): value is ReleaseStatus {
+  return (RELEASE_STATUSES as readonly string[]).includes(value)
 }
 
 export function formatReleaseStatus(status: ReleaseStatus): string {
@@ -27,11 +31,12 @@ export function formatReleaseStatus(status: ReleaseStatus): string {
   }
 }
 
-export function formatReleaseDate(dateValue: string): string {
+export function formatReleaseDate(dateValue: string | null | undefined): string {
   if (!dateValue) {
     return '—'
   }
-  const parsed = new Date(`${dateValue}T00:00:00`)
+  const dayPart = dateValue.includes('T') ? dateValue.slice(0, 10) : dateValue
+  const parsed = new Date(`${dayPart}T00:00:00`)
   if (Number.isNaN(parsed.getTime())) {
     return dateValue
   }

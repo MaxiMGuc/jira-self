@@ -1,46 +1,49 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { useAuth } from '../auth/AuthContext'
 import { TestRunFormModal, type TestRunSuiteOption } from '../components/testRuns/TestRunFormModal'
 import { TestRunStatusBadge } from '../components/testRuns/TestRunBadges'
 import { Alert } from '../components/ui/Alert'
 import { Button } from '../components/ui/Button'
-import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 import { SelectField } from '../components/ui/SelectField'
 import { TextField } from '../components/ui/TextField'
 import { usePageTitle } from '../hooks/usePageTitle'
 import { TEST_RUNS_PAGE_SIZE, useTestRunList } from '../hooks/useTestRunList'
-import { createTestRun, deleteTestRun } from '../services/testRunService'
-import { listTestCases } from '../services/testCaseService'
+import { createTestRun, readRunApiError } from '../services/testRunService'
 import type { TestRunFormData, TestRunStatus } from '../types/testRun'
 import { TEST_RUN_STATUSES } from '../types/testRun'
 import { formatIsoDate } from '../utils/projectDisplay'
-import { testRunDetailsPath } from '../utils/routes'
+import { releaseDetailsPath, testRunDetailsPath } from '../utils/routes'
+import { canCreateRuns } from '../utils/testExecutionAccess'
 import { formatTestRunStatus, type TestRunSortKey } from '../utils/testRunDisplay'
 import './TestRunsPage.css'
 
 export function TestRunsPage() {
   usePageTitle('Test Runs')
+  const { user } = useAuth()
   const list = useTestRunList()
   const [isCreateOpen, setIsCreateOpen] = useState(false)
   const [suiteOptions, setSuiteOptions] = useState<TestRunSuiteOption[]>([])
   const [isSaving, setIsSaving] = useState(false)
-  const [toDelete, setToDelete] = useState<{ id: string; name: string } | null>(null)
-  const [isDeleting, setIsDeleting] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
+  const canCreate = user?.role === 'ADMIN' || user?.role === 'PROJECT_MANAGER' || user?.role === 'QA'
 
   const showEmptyCatalog = !list.isLoading && list.runs.length === 0
   const showNoResults = !list.isLoading && list.runs.length > 0 && list.filteredCount === 0
 
-  async function openCreate() {
+  function openCreate() {
     setActionError(null)
-    const cases = await listTestCases()
-    const existingIds = new Set(cases.map((item) => item.id))
     setSuiteOptions(
-      list.suites.map((suite) => ({
-        suite,
-        projectName: list.projects.find((project) => project.id === suite.projectId)?.name ?? 'Unknown project',
-        testCaseCount: suite.testCaseIds.filter((id) => existingIds.has(id)).length,
-      })),
+      list.suites
+        .filter((suite) => {
+          const project = list.projects.find((item) => item.id === suite.projectId)
+          return canCreateRuns(user?.role, project?.ownerId, user?.id)
+        })
+        .map((suite) => ({
+          suite,
+          projectName: list.projects.find((project) => project.id === suite.projectId)?.name ?? 'Unknown project',
+          testCaseCount: suite.testCaseIds.length,
+        })),
     )
     setIsCreateOpen(true)
   }
@@ -54,26 +57,9 @@ export function TestRunsPage() {
       list.setPage(1)
       await list.reload()
     } catch (error) {
-      setActionError(error instanceof Error ? error.message : 'Unable to create the test run.')
+      setActionError(readRunApiError(error))
     } finally {
       setIsSaving(false)
-    }
-  }
-
-  async function handleDelete() {
-    if (!toDelete) {
-      return
-    }
-    setIsDeleting(true)
-    setActionError(null)
-    try {
-      await deleteTestRun(toDelete.id)
-      setToDelete(null)
-      await list.reload()
-    } catch {
-      setActionError('Unable to delete the test run.')
-    } finally {
-      setIsDeleting(false)
     }
   }
 
@@ -90,15 +76,17 @@ export function TestRunsPage() {
       <header className="tr-page__header">
         <div>
           <h1 className="tr-page__title">Test Runs</h1>
-          <p className="tr-page__subtitle">Execute a test suite and record simple results.</p>
+          <p className="tr-page__subtitle">Start a run from a suite, then record results in PostgreSQL.</p>
         </div>
-        <Button data-testid="create-test-run" onClick={() => void openCreate()}>
-          Create Test Run
-        </Button>
+        {canCreate ? (
+          <Button data-testid="create-test-run" onClick={() => openCreate()}>
+            Create Test Run
+          </Button>
+        ) : null}
       </header>
       <p className="tr-page__notice">
-        Run records are temporary frontend data. Replace <code>testRunService</code> with the Java Core REST
-        API when it is available. Deleting a run does not delete suites, test cases, projects, or bugs.
+        A test run is a snapshot. Editing the original suite or test cases does not change runs that already
+        exist. Completed runs cannot be deleted.
       </p>
 
       <div className="tr-page__filters">
@@ -171,6 +159,7 @@ export function TestRunsPage() {
                   />
                   <th>Project</th>
                   <th>Suite</th>
+                  <th className="tr-table__optional">Release</th>
                   <SortableHeader
                     label="Status"
                     column="status"
@@ -212,6 +201,15 @@ export function TestRunsPage() {
                     </td>
                     <td>{run.projectName}</td>
                     <td>{run.suiteName}</td>
+                    <td className="tr-table__optional">
+                      {run.releaseCode ? (
+                        <Link to={releaseDetailsPath(run.releaseCode)}>
+                          {run.releaseVersion ? `${run.releaseCode} · ${run.releaseVersion}` : run.releaseCode}
+                        </Link>
+                      ) : (
+                        '—'
+                      )}
+                    </td>
                     <td>
                       <TestRunStatusBadge status={run.status} />
                     </td>
@@ -222,22 +220,13 @@ export function TestRunsPage() {
                     <td className="tr-table__optional tr-table__num">{run.counts.notRun}</td>
                     <td className="tr-table__optional">{formatIsoDate(run.createdAt)}</td>
                     <td>
-                      <div className="tr-table__actions">
-                        <Link
-                          className="tr-table__open"
-                          to={testRunDetailsPath(run.id)}
-                          data-testid={`open-test-run-${run.id}`}
-                        >
-                          Open
-                        </Link>
-                        <Button
-                          variant="danger"
-                          data-testid={`delete-test-run-${run.id}`}
-                          onClick={() => setToDelete({ id: run.id, name: run.name })}
-                        >
-                          Delete
-                        </Button>
-                      </div>
+                      <Link
+                        className="tr-table__open"
+                        to={testRunDetailsPath(run.id)}
+                        data-testid={`open-test-run-${run.id}`}
+                      >
+                        Open
+                      </Link>
                     </td>
                   </tr>
                 ))}
@@ -273,21 +262,11 @@ export function TestRunsPage() {
         isOpen={isCreateOpen}
         suites={suiteOptions}
         projects={list.projects}
+        releases={list.releases}
         isSubmitting={isSaving}
         submitError={actionError}
         onClose={() => setIsCreateOpen(false)}
         onSubmit={handleSave}
-      />
-      <ConfirmDialog
-        isOpen={Boolean(toDelete)}
-        title="Delete test run"
-        message={`Delete run “${toDelete?.id ?? ''}”? The run and its results will be removed. The suite, test cases, project, and bugs will not be deleted.`}
-        confirmLabel="Delete run"
-        isBusy={isDeleting}
-        onCancel={() => setToDelete(null)}
-        onConfirm={() => {
-          void handleDelete()
-        }}
       />
     </section>
   )

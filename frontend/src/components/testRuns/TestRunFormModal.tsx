@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import type { Project } from '../../types/project'
+import type { Release } from '../../types/release'
 import { TEST_RUN_NAME_MAX_LENGTH, type TestRunFormData } from '../../types/testRun'
 import type { TestSuite } from '../../types/testSuite'
 import { Alert } from '../ui/Alert'
@@ -15,10 +16,18 @@ export type TestRunSuiteOption = {
   testCaseCount: number
 }
 
+type LockedRelease = {
+  code: string
+  version: string
+  name: string
+}
+
 type TestRunFormModalProps = {
   isOpen: boolean
   suites: TestRunSuiteOption[]
   projects: Project[]
+  releases?: Release[]
+  lockedRelease?: LockedRelease | null
   isSubmitting: boolean
   submitError?: string | null
   onClose: () => void
@@ -35,6 +44,8 @@ export function TestRunFormModal({
   isOpen,
   suites,
   projects,
+  releases = [],
+  lockedRelease = null,
   isSubmitting,
   submitError,
   onClose,
@@ -42,6 +53,7 @@ export function TestRunFormModal({
 }: TestRunFormModalProps) {
   const [name, setName] = useState('')
   const [testSuiteId, setTestSuiteId] = useState('')
+  const [releaseCode, setReleaseCode] = useState('')
   const [errors, setErrors] = useState<FormErrors>({})
 
   useEffect(() => {
@@ -49,9 +61,10 @@ export function TestRunFormModal({
       return
     }
     setName('')
-    setTestSuiteId('')
+    setTestSuiteId(suites.length === 1 ? suites[0].suite.id : '')
+    setReleaseCode(lockedRelease?.code ?? '')
     setErrors({})
-  }, [isOpen])
+  }, [isOpen, lockedRelease, suites])
 
   const selected = useMemo(
     () => suites.find((item) => item.suite.id === testSuiteId) ?? null,
@@ -60,6 +73,23 @@ export function TestRunFormModal({
   const projectId = selected?.suite.projectId ?? ''
   const projectName =
     selected?.projectName ?? projects.find((project) => project.id === projectId)?.name ?? 'Unknown project'
+  const assignableReleases = useMemo(
+    () =>
+      releases.filter(
+        (item) =>
+          item.projectId === projectId && (item.status === 'PLANNED' || item.status === 'IN_PROGRESS'),
+      ),
+    [projectId, releases],
+  )
+
+  useEffect(() => {
+    if (lockedRelease || !releaseCode) {
+      return
+    }
+    if (!assignableReleases.some((item) => item.id === releaseCode)) {
+      setReleaseCode('')
+    }
+  }, [assignableReleases, lockedRelease, releaseCode])
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -72,6 +102,7 @@ export function TestRunFormModal({
       name: name.trim(),
       projectId,
       testSuiteId,
+      releaseCode: (lockedRelease?.code ?? releaseCode) || undefined,
     })
   }
 
@@ -110,6 +141,27 @@ export function TestRunFormModal({
           ]}
           onChange={(event) => setTestSuiteId(event.target.value)}
         />
+        {lockedRelease ? (
+          <p className="tr-form__hint" data-testid="test-run-locked-release">
+            This run will be linked to {lockedRelease.code} — {lockedRelease.version} ({lockedRelease.name}).
+          </p>
+        ) : (
+          <SelectField
+            id="test-run-release"
+            label="Release (optional)"
+            value={releaseCode}
+            data-testid="test-run-release"
+            disabled={!selected}
+            options={[
+              { value: '', label: selected ? 'No release' : 'Select a test suite first' },
+              ...assignableReleases.map((item) => ({
+                value: item.id,
+                label: `${item.id} — ${item.version} (${item.name})`,
+              })),
+            ]}
+            onChange={(event) => setReleaseCode(event.target.value)}
+          />
+        )}
         {selected ? (
           <div className="tr-form__suite" data-testid="test-run-suite-summary">
             <p>
@@ -124,7 +176,8 @@ export function TestRunFormModal({
               </p>
             ) : (
               <p className="tr-form__hint">
-                The run will include the suite’s current test cases. Cases are referenced by ID, not copied.
+                Creating the run snapshots the suite’s current test cases and steps. Later suite edits do not
+                change this run.
               </p>
             )}
           </div>

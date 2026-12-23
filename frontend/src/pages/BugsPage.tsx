@@ -1,16 +1,15 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { BugFormModal } from '../components/bugs/BugFormModal'
 import { BugPriorityBadge, BugSeverityBadge, BugStatusBadge } from '../components/bugs/BugBadges'
 import { Alert } from '../components/ui/Alert'
 import { Button } from '../components/ui/Button'
-import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 import { SelectField } from '../components/ui/SelectField'
 import { TextField } from '../components/ui/TextField'
 import { useAuth } from '../auth/AuthContext'
 import { usePageTitle } from '../hooks/usePageTitle'
 import { BUGS_PAGE_SIZE, useBugList } from '../hooks/useBugList'
-import { createBug, deleteBug, updateBug } from '../services/bugService'
+import { createBackendBug, readBugApiError, updateBackendBug } from '../services/backendBugService'
 import {
   BUG_PRIORITIES,
   BUG_SEVERITIES,
@@ -34,55 +33,38 @@ import './BugsPage.css'
 export function BugsPage() {
   usePageTitle('Bugs')
   const { user } = useAuth()
+  const navigate = useNavigate()
   const list = useBugList()
   const [formMode, setFormMode] = useState<'closed' | 'create' | 'edit'>('closed')
   const [selectedBug, setSelectedBug] = useState<Bug | null>(null)
   const [isSaving, setIsSaving] = useState(false)
-  const [bugToDelete, setBugToDelete] = useState<Bug | null>(null)
-  const [isDeleting, setIsDeleting] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
-
-  const actorName = user?.displayName ?? 'Unknown user'
-  const reporterId = user?.id ?? 'temporary-user-qa-demo'
 
   async function handleSave(draft: BugDraft) {
     setIsSaving(true)
     setActionError(null)
     try {
       if (formMode === 'edit' && selectedBug) {
-        await updateBug(selectedBug.id, draft, actorName)
-      } else {
-        await createBug(draft, reporterId, actorName)
-        list.setPage(1)
+        await updateBackendBug(selectedBug.id, draft, list.projects)
+        setFormMode('closed')
+        setSelectedBug(null)
+        await list.reload()
+        return
       }
+      const created = await createBackendBug(draft, list.projects)
       setFormMode('closed')
       setSelectedBug(null)
+      list.setPage(1)
       await list.reload()
-    } catch {
-      setActionError('Unable to save the bug.')
+      navigate(bugDetailsPath(created.id))
+    } catch (error) {
+      setActionError(readBugApiError(error))
     } finally {
       setIsSaving(false)
     }
   }
 
-  async function handleDelete() {
-    if (!bugToDelete) {
-      return
-    }
-    setIsDeleting(true)
-    setActionError(null)
-    try {
-      await deleteBug(bugToDelete.id)
-      setBugToDelete(null)
-      await list.reload()
-    } catch {
-      setActionError('Unable to delete the bug.')
-    } finally {
-      setIsDeleting(false)
-    }
-  }
-
-  const showEmptyCatalog = !list.isLoading && list.bugs.length === 0
+  const showEmptyCatalog = !list.isLoading && !list.error && list.bugs.length === 0
   const showNoResults = !list.isLoading && list.bugs.length > 0 && list.filteredCount === 0
 
   return (
@@ -94,20 +76,22 @@ export function BugsPage() {
             Track defects, assignment, and lifecycle for DefectFlow projects.
           </p>
         </div>
-        <Button
-          data-testid="create-bug"
-          onClick={() => {
-            setSelectedBug(null)
-            setActionError(null)
-            setFormMode('create')
-          }}
-        >
-          Create Bug
-        </Button>
+        {user?.role === 'DEVELOPER' ? null : (
+          <Button
+            data-testid="create-bug"
+            onClick={() => {
+              setActionError(null)
+              setFormMode('create')
+            }}
+          >
+            Create Bug
+          </Button>
+        )}
       </header>
       <p className="bugs-page__notice">
-        Bug records, comments, and history are temporary frontend data. Replace{' '}
-        <code>bugService</code> with the Java Core REST API when it is available.
+        Bugs are loaded from the Spring Boot API and stored in PostgreSQL.
+        Create, edit, status changes, comments, and history use the backend.
+        Closed bugs can be reopened with a reason.
       </p>
 
       <div className="bugs-page__filters">
@@ -185,6 +169,7 @@ export function BugsPage() {
           data-testid="bug-filter-assignee"
           options={[
             { value: 'ALL', label: 'All assignees' },
+            { value: '', label: 'Unassigned' },
             ...list.people.map((person) => ({ value: person.id, label: person.displayName })),
           ]}
           onChange={(event) => list.setFilter('assigneeId', event.target.value)}
@@ -273,13 +258,6 @@ export function BugsPage() {
                         >
                           Edit
                         </Button>
-                        <Button
-                          variant="danger"
-                          data-testid={`delete-bug-${bug.id}`}
-                          onClick={() => setBugToDelete(bug)}
-                        >
-                          Delete
-                        </Button>
                       </div>
                     </td>
                   </tr>
@@ -318,21 +296,14 @@ export function BugsPage() {
         bug={formMode === 'edit' ? selectedBug : null}
         projects={list.projects}
         people={list.people}
+        currentUser={user}
         isSubmitting={isSaving}
         submitError={actionError}
-        onClose={() => setFormMode('closed')}
-        onSubmit={handleSave}
-      />
-      <ConfirmDialog
-        isOpen={Boolean(bugToDelete)}
-        title="Delete bug"
-        message={`Delete “${bugToDelete?.id ?? ''}”? This temporary record, its comments, and history will be removed from the frontend store.`}
-        confirmLabel="Delete"
-        isBusy={isDeleting}
-        onCancel={() => setBugToDelete(null)}
-        onConfirm={() => {
-          void handleDelete()
+        onClose={() => {
+          setFormMode('closed')
+          setSelectedBug(null)
         }}
+        onSubmit={handleSave}
       />
     </section>
   )

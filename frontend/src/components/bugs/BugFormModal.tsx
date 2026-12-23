@@ -1,4 +1,5 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { listProjectDevelopers, readMembershipApiError, type Invitee } from '../../services/membershipService'
 import {
   BUG_DESCRIPTION_MAX_LENGTH,
   BUG_ENVIRONMENT_MAX_LENGTH,
@@ -12,12 +13,14 @@ import {
   type Person,
 } from '../../types/bug'
 import type { Project } from '../../types/project'
+import type { SessionUser } from '../../types/user'
 import {
   formatBugPriority,
   formatBugSeverity,
   isBugPriority,
   isBugSeverity,
 } from '../../utils/bugDisplay'
+import { canAssignDeveloper } from '../../utils/bugLifecycle'
 import { Alert } from '../ui/Alert'
 import { Button } from '../ui/Button'
 import { Modal } from '../ui/Modal'
@@ -30,8 +33,11 @@ type BugFormModalProps = {
   isOpen: boolean
   title: string
   bug: Bug | null
+  initialDraft?: Partial<BugDraft>
+  lockProject?: boolean
   projects: Project[]
   people: Person[]
+  currentUser: SessionUser | null
   isSubmitting: boolean
   submitError?: string | null
   onClose: () => void
@@ -52,8 +58,10 @@ export function BugFormModal({
   isOpen,
   title,
   bug,
+  initialDraft,
+  lockProject = false,
   projects,
-  people,
+  currentUser,
   isSubmitting,
   submitError,
   onClose,
@@ -67,30 +75,90 @@ export function BugFormModal({
   const [assigneeId, setAssigneeId] = useState('')
   const [environment, setEnvironment] = useState('')
   const [errors, setErrors] = useState<FormErrors>({})
+  const [developers, setDevelopers] = useState<Invitee[]>([])
+  const [developersLoading, setDevelopersLoading] = useState(false)
+  const [developersError, setDevelopersError] = useState<string | null>(null)
+
+  const selectedProject = projects.find((item) => item.id === projectId) ?? null
+  const canAssign = canAssignDeveloper(currentUser?.role, selectedProject, currentUser?.id)
+  const isDeveloperViewer = currentUser?.role === 'DEVELOPER'
+  const isQaReporter = currentUser?.role === 'QA'
 
   useEffect(() => {
     if (!isOpen) {
       return
     }
-    setDraftTitle(bug?.title ?? '')
-    setDescription(bug?.description ?? '')
-    setProjectId(bug?.projectId ?? projects[0]?.id ?? '')
-    setPriority(bug?.priority ?? 'MEDIUM')
-    setSeverity(bug?.severity ?? 'MAJOR')
-    setAssigneeId(bug?.assigneeId ?? people[0]?.id ?? '')
-    setEnvironment(bug?.environment ?? '')
+    setDraftTitle(bug?.title ?? initialDraft?.title ?? '')
+    setDescription(bug?.description ?? initialDraft?.description ?? '')
+    setProjectId(bug?.projectId ?? initialDraft?.projectId ?? projects[0]?.id ?? '')
+    setPriority(bug?.priority ?? initialDraft?.priority ?? 'MEDIUM')
+    setSeverity(bug?.severity ?? initialDraft?.severity ?? 'MAJOR')
+    setAssigneeId(bug?.assigneeId ?? initialDraft?.assigneeId ?? '')
+    setEnvironment(bug?.environment ?? initialDraft?.environment ?? '')
     setErrors({})
-  }, [bug, isOpen, people, projects])
+    setDevelopersError(null)
+  }, [bug, initialDraft, isOpen, projects])
+
+  useEffect(() => {
+    if (!isOpen || !canAssign) {
+      setDevelopers([])
+      setDevelopersLoading(false)
+      setDevelopersError(null)
+      return
+    }
+    if (!selectedProject?.databaseId) {
+      setDevelopers([])
+      setDevelopersLoading(false)
+      setDevelopersError(null)
+      return
+    }
+    let cancelled = false
+    setDevelopersLoading(true)
+    setDevelopersError(null)
+    void listProjectDevelopers(selectedProject.databaseId)
+      .then((rows) => {
+        if (cancelled) {
+          return
+        }
+        setDevelopers(rows)
+        setAssigneeId((current) => {
+          if (!current) {
+            return ''
+          }
+          return rows.some((person) => String(person.id) === current) ? current : ''
+        })
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setDevelopers([])
+          setDevelopersError(readMembershipApiError(error))
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setDevelopersLoading(false)
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [canAssign, isOpen, selectedProject?.databaseId])
+
+  const assigneeStillEligible = useMemo(
+    () => !assigneeId || developers.some((person) => String(person.id) === assigneeId),
+    [assigneeId, developers],
+  )
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    const nextAssigneeId = canAssign ? assigneeId : (bug?.assigneeId ?? '')
     const nextErrors = validateBugForm({
       title: draftTitle,
       description,
       projectId,
       priority,
       severity,
-      assigneeId,
+      assigneeId: nextAssigneeId,
       environment,
     })
     setErrors(nextErrors)
@@ -103,7 +171,7 @@ export function BugFormModal({
       projectId,
       priority,
       severity,
-      assigneeId,
+      assigneeId: nextAssigneeId,
       environment: environment.trim(),
     })
   }
@@ -137,7 +205,7 @@ export function BugFormModal({
           label="Project"
           value={projectId}
           error={errors.projectId}
-          disabled={isSubmitting}
+          disabled={isSubmitting || lockProject}
           data-testid="bug-project-input"
           options={projects.map((project) => ({ value: project.id, label: project.name }))}
           onChange={(event) => setProjectId(event.target.value)}
@@ -178,16 +246,55 @@ export function BugFormModal({
             }}
           />
         </div>
-        <SelectField
-          id="bug-assignee"
-          label="Assignee"
-          value={assigneeId}
-          error={errors.assigneeId}
-          disabled={isSubmitting}
-          data-testid="bug-assignee-input"
-          options={people.map((person) => ({ value: person.id, label: person.displayName }))}
-          onChange={(event) => setAssigneeId(event.target.value)}
-        />
+        {canAssign ? (
+          <>
+            <SelectField
+              id="bug-assignee"
+              label="Assignee"
+              value={assigneeId}
+              error={errors.assigneeId}
+              disabled={isSubmitting || developersLoading || !selectedProject?.databaseId}
+              data-testid="bug-assignee-input"
+              options={[
+                { value: '', label: 'Unassigned' },
+                ...developers.map((person) => ({
+                  value: String(person.id),
+                  label: `${person.fullName} (${person.username})`,
+                })),
+              ]}
+              onChange={(event) => setAssigneeId(event.target.value)}
+            />
+            {!selectedProject ? (
+              <p className="bug-form__hint">Select a project to load eligible developers.</p>
+            ) : null}
+            {selectedProject && developersLoading ? (
+              <p className="bug-form__hint">Loading developers…</p>
+            ) : null}
+            {developersError ? <Alert>{developersError}</Alert> : null}
+            {selectedProject && !developersLoading && !developersError && developers.length === 0 ? (
+              <p className="bug-form__hint" data-testid="bug-no-developers">
+                No active developers in this project. Invite a developer and wait until they accept the invitation.
+              </p>
+            ) : null}
+            {selectedProject && !developersLoading && assigneeId && !assigneeStillEligible ? (
+              <p className="bug-form__hint">
+                The previous assignee is no longer eligible for this project. Choose an active developer or leave the bug unassigned.
+              </p>
+            ) : null}
+          </>
+        ) : isQaReporter ? (
+          <p className="bug-form__hint" data-testid="bug-qa-assignee-hint">
+            The project manager assigns a developer after this bug is reported. Create the bug unassigned.
+          </p>
+        ) : isDeveloperViewer ? (
+          <p className="bug-form__hint" data-testid="bug-developer-assignee">
+            Assigned developer: {bug?.assigneeName ?? 'Unassigned'}. Developers cannot assign bugs.
+          </p>
+        ) : (
+          <p className="bug-form__hint">
+            Only an administrator or the owning project manager can assign a developer.
+          </p>
+        )}
         <TextField
           id="bug-environment"
           label="Environment"
@@ -199,8 +306,8 @@ export function BugFormModal({
           onChange={(event) => setEnvironment(event.target.value)}
         />
         <p className="bug-form__hint">
-          New bugs are created with status OPEN. Status changes use dedicated
-          lifecycle actions, not this form.
+          Code, reporter, and status cannot be changed from this form. New bugs
+          start as OPEN. Use lifecycle actions to change status.
         </p>
         <div className="ui-modal-actions">
           <Button variant="ghost" disabled={isSubmitting} onClick={onClose}>
@@ -235,9 +342,6 @@ function validateBugForm(draft: BugDraft): FormErrors {
   }
   if (!isBugSeverity(draft.severity)) {
     errors.severity = 'Select a valid severity.'
-  }
-  if (!draft.assigneeId) {
-    errors.assigneeId = 'Select an assignee.'
   }
   if (draft.environment.trim().length > BUG_ENVIRONMENT_MAX_LENGTH) {
     errors.environment = `Environment must be ${BUG_ENVIRONMENT_MAX_LENGTH} characters or fewer.`

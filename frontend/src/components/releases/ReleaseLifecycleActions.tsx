@@ -50,7 +50,7 @@ export function ReleaseLifecycleActions({ release, isBusy, onTransition }: Relea
         message={
           pending?.action === 'CANCEL'
             ? `Cancel “${release.id}”? Cancelled releases cannot be restarted from the UI.`
-            : `Mark “${release.id}” as released? This cannot be undone from the UI.`
+            : `Mark “${release.id}” as released? The backend will check the quality gate first. This cannot be undone from the UI.`
         }
         confirmLabel={pending?.label ?? 'Confirm'}
         confirmVariant={pending?.action === 'CANCEL' ? 'danger' : 'primary'}

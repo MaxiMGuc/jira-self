@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
-import { APP_NAV_ITEMS, APP_NAME } from '../../utils/routes'
+import { useAuth } from '../../auth/AuthContext'
+import { APP_NAME, navItemsForRole } from '../../utils/routes'
 import { Sidebar } from './Sidebar'
 import { TopBar } from './TopBar'
 import './AppLayout.css'
@@ -9,7 +10,8 @@ import './TopBar.css'
 export function AppLayout() {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false)
   const location = useLocation()
-  const currentNavItem = APP_NAV_ITEMS.find(
+  const { user } = useAuth()
+  const currentNavItem = navItemsForRole(user?.role ?? 'QA').find(
     (item) => location.pathname === item.path || location.pathname.startsWith(`${item.path}/`),
   )
   const pageTitle = currentNavItem?.label ?? APP_NAME
